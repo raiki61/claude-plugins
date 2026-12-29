@@ -10,7 +10,7 @@
 #   決まり 5・7）。プラグインをまたぐライブラリ（正本はリポジトリの libs/）のうち import する物を、ライブラリごとに置き場（depends_on = []。
 #   ほかを読まない）に書く: vendor.claude_auth（正本 libs/claude-auth/claude_auth.py。config・limits・limits_probe・claudex が読む）・
 #   vendor.multi_account_lib（複数アカウントの部品。正本 libs/multi-account/multi_account_lib/。config・limits・limits_probe・ghx・
-#   nodes.accounts が読む）・vendor.login_shell（利用者のシェルでコマンドを探す。正本 libs/login-shell/login_shell.py。wiring が読む）。
+#   nodes.accounts が読む）・vendor.login_shell（利用者のシェルでコマンドを探す。正本 libs/login-shell/login_shell.py。claudex と wiring が読む）。
 #   写して配るツール vendor/whose-turn/（正本は
 #   attention の whose-turn.py と lib/。dispatch の .py は import せず、パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと
 #   外すと、ライブラリを読む import が <root>（どの置き場にも入らない物）への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
@@ -167,7 +167,7 @@ depends_on = ["kit", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "claudex"
-depends_on = ["claudex_hook", "claudex_screen", "claudex_talk", "kit", "vendor.claude_auth"]
+depends_on = ["claudex_hook", "claudex_screen", "claudex_talk", "kit", "vendor.claude_auth", "vendor.login_shell"]
 
 [[modules]]
 path = "claudex_proc"
@@ -308,7 +308,7 @@ depends_on = ["ports"]
 
 [[modules]]
 path = "nodes.launch"
-depends_on = ["ports"]
+depends_on = ["kit", "ports"]
 
 [[modules]]
 path = "nodes.report"
@@ -579,7 +579,7 @@ depends_on = ["config", "deptattrs", "kit", "gitx", "nodes.provision", "nodes.ro
 
 [[modules]]
 path = "roleseat"
-depends_on = ["config", "deptattrs", "kit", "gitx", "nodes.launch", "nodes.provision", "placeattrs", "ports", "wakenames"]
+depends_on = ["config", "deptattrs", "gitx", "nodes.provision", "ports", "wakenames"]
 
 [[modules]]
 path = "roleopen"
@@ -836,10 +836,6 @@ depends_on = ["config", "ghx", "gitx", "landafter", "landbatch", "landgate", "la
     "roleload"]
 
 [[modules]]
-path = "deptfind"
-depends_on = ["kit", "ports"]
-
-[[modules]]
 path = "deptbrief"
 depends_on = ["installed"]
 
@@ -849,7 +845,7 @@ depends_on = ["nodes.role", "nodes.sync", "ports"]
 
 [[modules]]
 path = "deptstart"
-depends_on = ["config", "deptbrief", "deptfind", "deptorder", "ghx", "gitx", "kit", "nodes.accounts", "nodes.assign", "nodes.launch",
+depends_on = ["config", "deptbrief", "deptorder", "ghx", "gitx", "kit", "nodes.accounts", "nodes.assign", "nodes.launch",
     "nodes.provision", "nodes.role", "nodes.sessions", "nodes.sync", "nodes.tree", "ports", "rolelaunch", "roleload", "roster", "wakenames"]
 
 [[modules]]

@@ -139,7 +139,6 @@ class Retire(RetireWorld):
         self.assertEqual(rc, 0, out)
         self.assertIn("を畳んだ", out)
         self.assertEqual(self.stopped, ["d"])   # 一覧の短い id で止める
-        self.assertIn(("send_keys", self.window, "ctrl+z"), self.ports.term.writes)   # 止める前に attach の画面をシェルに戻す
         self.assertEqual(self.removed, ["d"])
         self.assertFalse(os.path.exists(self.place))
         self.assertEqual([r["status"] for r in self.retired()], ["done"])

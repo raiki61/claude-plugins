@@ -538,7 +538,7 @@ class WakeFlowQueue(FlowBase):
 
     def test_say_to_a_department_without_a_listener_restarts_an_idle_talk_but_not_a_busy_one(self) -> None:
         # 待ち受けの居ない部署: 窓には打たずログに置く。ターンの途中なら、ターンの終わりの待ち受けが渡す。手が空いていれば、
-        # 裏の会話を止めて attach で起動し直し、戻った会話の始まりの待ち受けが渡す（タスク番号 9dccfe）
+        # 裏の会話を起動し直して attach で開き、戻った会話の始まりの待ち受けが渡す（タスク番号 9dccfe）
         to = self.listen("調べ", self.dept_place(), owner=dead_pid())
         self.ports.term.screen = self.EMPTY_BOX
         self.restartable()
@@ -551,7 +551,7 @@ class WakeFlowQueue(FlowBase):
         rc, out = self.main(self.src, "--say", "調べ", "--text", "もう 1 つ")
         self.assertEqual((rc, self.prompts(), self.stopped), (0, [], ["d"]), out)
         idle = [r for r in deliver.records(self.inbox) if r.get("kind") == "say" and isinstance(r.get("to"), dict)][-1]
-        self.assertIn("部署の裏の会話 d を止めて", given(idle["detail"]))   # 起動し直した会話
+        self.assertIn("部署の裏の会話 d を起動し直して", given(idle["detail"]))   # 起動し直した会話
         self.assertNotEqual(idle["detail"], busy["detail"])
         self.assertIn(idle["detail"], out)
         notices = [r for r in deliver.records(self.inbox) if isinstance(r.get("to"), str)]

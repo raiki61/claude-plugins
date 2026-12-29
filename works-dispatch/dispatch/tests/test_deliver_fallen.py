@@ -13,6 +13,7 @@ import unittest
 from taskcore.ids import AskId, JobId, SessionId
 from .portstubs import swap
 from .worlds import FlowWorld
+import claudex
 import claudex_talk
 import convos
 import roster
@@ -56,11 +57,13 @@ class FlowFallen(FlowWorld):
 
     @unittest.skipIf(os.name == "nt", "Windows では前に居るプロセスを見る口が当てにならないので見ず、画面の exited の行で見分ける"
                                       "（test_exited_line_on_the_screen_counts_as_fallen）")
-    def test_fallen_department_missing_from_the_list_is_attached_by_its_job_id(self) -> None:
-        # /clear で会話の id が変わっても、裏の会話の短い id（company.job）は変わらない。一覧に見えないときは job で打つ
+    def test_fallen_department_whose_list_cannot_be_read_is_attached_by_its_job_id(self) -> None:
+        # /clear で会話の id が変わっても、裏の会話の短い id（company.job）は変わらない。一覧を読めないときは job で打つ
         # （会話の id の頭の字は /clear の後の id では短い id と合わない）
         provision.mark(self.place, self.src, {"session": "a5b0bc07-new", "job": "8c4a1102"}, self.g)
-        self.ports.list_sessions = lambda config_dir, include_done=False: []
+        def unread(config_dir: str | None, include_done: bool = False) -> list[Session]:
+            raise claudex.Error("一覧が時間切れ")
+        self.ports.list_sessions = unread
         self.fall()
         self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertIn(("run", self.window, "claude-a1 attach 8c4a1102"), self.ports.term.writes)
@@ -108,29 +111,6 @@ class FlowFallen(FlowWorld):
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
         self.assertEqual(rc, 0, out)
         self.assertIn(("run", self.window, "claude-a1 attach d"), self.ports.term.writes)
-
-    def test_stopped_session_behind_a_stuck_attach_is_ended_and_attached_again(self) -> None:
-        # Linux: 裏の処理が止まると、窓の attach は「Waking session …」のまま前に残る。会話の一覧が stopped と言えば落ちたと見て、
-        # 残った attach を Ctrl-C で終わらせ、シェルに戻ってから短い id で打ち直す
-        real_list = self.ports.list_sessions
-        self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {**x, "state": "stopped"} if x.get("sessionId") == "s-dept" else x for x in real_list(config_dir, include_done)]
-        self.ports.term.front[self.window] = ["claude attach d"]
-        self.fall(keep_mark=True)
-        self.ports.term.talking.add(self.window)   # 止まった attach が前に居る（シェルでない）
-        real_keys = self.ports.term.send_keys
-
-        def keys(pane: str, *k: str) -> None:
-            real_keys(pane, *k)
-            if "ctrl+z" in k:
-                self.ports.term.talking.discard(pane)
-                self.ports.term.front.pop(pane, None)
-                self.ports.list_sessions = real_list   # 打ち直すと会話が起きる
-        self.ports.term.send_keys = keys
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "調べて")
-        self.assertEqual(rc, 0, out)
-        writes = [w for w in self.ports.term.writes if w[0] in ("send_keys", "run")]
-        self.assertEqual(writes[:2], [("send_keys", self.window, "ctrl+z"), ("run", self.window, "claude-a1 attach d")])
 
     def test_department_whose_pane_was_closed_is_reopened_and_attached(self) -> None:
         # ペインを閉じると部署の作業場も閉じる（skills/dispatch/references/clean.md の「部署の会話を止める」の止め方）。作業場を開き直し、その新しいペインで

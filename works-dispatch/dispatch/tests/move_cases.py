@@ -56,7 +56,7 @@ class MoveWorld(FlowWorld):
         h.front[self.window] = ["claude-a1", "attach", "d"]
         real_keys = h.send_keys
 
-        def keys(pane: str, *k: str) -> None:   # 2.1.302: Ctrl+Z は会話の一覧の画面を出し、Esc でシェルに戻る
+        def keys(pane: str, *k: str) -> None:   # 起動の確認の画面は、Esc でシェルに戻る
             real_keys(pane, *k)
             if k == ("escape",):
                 h.talking.discard(pane)
@@ -66,6 +66,7 @@ class MoveWorld(FlowWorld):
     def stop_talk(self, config_dir: str | None, job: str) -> tuple[bool, str]:
         """会話を止める口の偽物。止めた (設定のフォルダの名前, 会話) を stopped に残す。"""
         self.stopped.append((os.path.basename(config_dir or ""), job))
+        self.ports.term.end_attach(job)
         return True, ""
 
     def fake_task(self, rc: int = 0) -> tuple[list[Started], StartDept]:
@@ -104,7 +105,7 @@ class MoveWorld(FlowWorld):
 
     def attach_comes_back(self, fails: int = 0) -> list[int]:
         """attach を打つと窓に会話が戻る形（裏で止めた会話を起動し直す unstick.restart_quiet が通る）。初めの fails 回は戻らない。
-        戻らない回は、前にシェルが居る（talking に足さない）のに加え、画面の終わりに「Session … has exited.」を出す。Windows では
+        戻らない回は、attach の画面が終わって前にシェルが戻るのに加え、画面の終わりに「Session … has exited.」を出す。Windows では
         convos.live_window と、convos.revive の戻ったかの見直しが前のシェルを見ず、画面の終わりで見分けるので、シェルだけでは
         戻ったと読まれる（タスク 03acf2）。"""
         h, real_run, real_read = self.ports.term, self.ports.term.run, self.ports.term.read
@@ -116,9 +117,9 @@ class MoveWorld(FlowWorld):
             if " attach " in command:
                 tries.append(1)
                 if len(tries) > fails:
-                    h.talking.add(pane)
                     gone.discard(pane)
                 else:
+                    h.end_attach(command.split()[-1])
                     gone.add(pane)
 
         def read(pane: str, lines: int, *, ansi: bool = False) -> str:

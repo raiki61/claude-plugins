@@ -228,7 +228,7 @@ class LifecycleDepartments(LifecycleWorld):
         rc, out = run_main(self.cfg, ports)
         self.assertEqual(rc, 0, out)
         self.assertIn("#3 部署「部署の作業」: 自分の番でない PR なので、部署の窓を閉じた（会話と worktree は残した。返しは --ask '部署の作業' で回す）", out)
-        self.assertEqual(ports.term.writes, [("send_keys", pane["pane_id"], "ctrl+z"), ("close_workspace", pane["workspace_id"])])
+        self.assertEqual(ports.term.writes, [("close_workspace", pane["workspace_id"])])
         self.assertTrue(pathlib.Path(path).exists())
         self.assertIn("feat/3", self.g.local)
 

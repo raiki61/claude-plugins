@@ -2,12 +2,12 @@
 """立っている部署か窓口の会話を、入れ替えるために終える所と、終えた会話へ戻る手。--move（movelaunch）と、PR の部署の送り直し（catchups）が使う。
 窓の前に何が居るときに何を打ち、裏の会話をどう止めるかは、ここだけが知る。新しい会話を起動する所は movelaunch が持つ。
 
-- 部署（DeptTalk。裏の会話。claude --bg）: 窓の attach の画面をシェルに戻し（launch.to_shell）、会話を claude stop で止め、残った裏の Bash を
+- 部署（DeptTalk。裏の会話。claude --bg）: 会話を claude stop で止め（会話を開いた attach の画面も終わり、窓はシェルに戻る）、残った裏の Bash を
   止める。窓の前で部署自身の会話が裏でなく動いていれば（`claude --resume <id>` で開き直した形）、窓口と同じく /exit で終えてから止める。
-  ほかの物が前に居て戻せなければ、前に居る物と窓で閉じる手を訳に出す（launch.front_note）。前で動く会話が部署の会話（属性
+  ほかの物が前に居れば止めず、前に居る物と窓で閉じる手を訳に出す（launch.held_by_other）。前で動く会話が部署の会話（属性
   company.session）でなければ、ターンの途中かを見る前に断り、予約させない（機械は閉じず、待ち受けも拾わない）。
 - 本社の窓口（DeskTalk。持ち主の前で動く会話。--desk で名付けた物）: 窓の前の会話なら /exit、裏の会話を映す attach の画面なら部署と同じく
-  画面を閉じて claude stop。会話がターンの途中（herdr の状態が working か blocked。Claude Code 自身の一覧と突き合わせた物。chat.talk_status）か、窓の入力フィールドに字が在るときは /exit を打たない
+  claude stop。会話がターンの途中（herdr の状態が working か blocked。Claude Code 自身の一覧と突き合わせた物。chat.talk_status）か、窓の入力フィールドに字が在るときは /exit を打たない
   （ターンの途中に打った /exit はターンの終わりまで待ちの列に回り、起動し直さずに止まった後で効いて、窓口が消えたままになりうる。窓口が
   自分の番の中で打った --move）。
 
@@ -149,8 +149,8 @@ class _Talk:
                               lambda text: self.target.mark({wakenames.TYPED: wakenames.typed_mark(sid, text)}, self.ports))
 
     def _stop_job(self) -> tuple[str | None, StoppedShells | None]:
-        """裏の会話 job（短い id）を止め、止まるのを待ち、残った裏の Bash を止める。(止められない訳か None, 裏の Bash を止めた結果
-        〔ports.stop_shells〕)。部署と、裏の会話を attach で映している窓口が使う。"""
+        """裏の会話 job（短い id）を止め、止まるのを待ち、残った裏の Bash を止め、窓にシェルが戻るのを見る。(止められない・窓が空かない訳か None,
+        裏の Bash を止めた結果〔ports.stop_shells〕)。部署と、裏の会話を attach で映している窓口が使う。"""
         ports, job = self.ports, self.job
         assert job is not None   # 裏の会話の id が在るときだけ呼ぶ
         folder = self.account.config_dir if self.account else None
@@ -167,7 +167,11 @@ class _Talk:
                 break
             ports.pause()
         # 会話を止めた後に止める（先に止めると、終わった知らせで前の会話のターンが始まる）
-        return None, ports.stop_shells(job)
+        shells = ports.stop_shells(job)
+        if self.pane and not launch.shell_back(self.pane, ports.term, ports.pause):
+            return (f"前の会話 {job} は止めたが、窓 {self.pane} がシェルに戻らない（{launch.front_note(self.pane, ports.term)}）。"
+                    f"会話の記録は残っているので、シェルに戻した窓で {self.way_back(False, None)} を打てば続きから戻る"), shells
+        return None, shells
 
     def exit_held(self, idle: IdleWait | None = None) -> Refusal | None:
         """窓の前の会話に /exit を打つ前の見直し。打ってよければ None、ほかは (終了の値, 訳)。今は打たない（_held。ターンの途中か人の打ちかけの字）
@@ -236,7 +240,7 @@ class DeptTalk(_Talk):
             return None
 
     def stop(self, limited: bool = False, idle: IdleWait | None = None) -> Ended:
-        """部署の裏の会話を止める（窓をシェルに戻し〔_clear_window〕、会話を止め、止まるのを待ち、残った裏の Bash を止める）。Ended。
+        """部署の裏の会話を止める（窓の前の会話を終え〔_clear_window〕、裏の会話を止め〔_stop_job〕、窓をシェルに戻す）。Ended。
         limited は使用上限で止まった会話か（待っても動かないので、ターンの途中かを見ない）、idle は会話が裏の処理を残してターンを終えた
         控え（idle の返り値）。"""
         if idle and not limited and self.ports.now() - idle["at"] < wakestate.STOP_GRACE:
@@ -272,9 +276,9 @@ class DeptTalk(_Talk):
         return (wakenames.NOT_NOW, held) if held else None
 
     def _clear_window(self, idle: IdleWait | None) -> tuple[Refusal | None, bool]:
-        """部署の窓の前をシェルに戻す。(戻せなければ (終了の値, 言葉)・戻したら None, 前の会話を /exit で終えたか)。前が裏の会話を開いた
-        attach なら閉じ（launch.to_shell）、前で部署自身の会話が裏でなく動いていれば（_own_talk）、窓口と同じく /exit を打って終える。
-        後の claude stop は、裏の会話が無ければ
+        """裏の会話を止める前に、部署の窓の前を見る。(止められなければ (終了の値, 言葉)・止めてよければ None, 前の会話を /exit で終えたか)。
+        前がシェルか、裏の会話を開いた attach の画面なら何もしない（会話を止めれば attach も終わる。_stop_job）。前で部署自身の会話が裏でなく
+        動いていれば（_own_talk）、窓口と同じく /exit を打って終える。後の claude stop は、裏の会話が無ければ
         止まったとみなす（chat.stop_session）。2026-12-09 に arsenal で、VM が落ちて裏の処理が消えた部署を、ほかの会話が窓に
         `claude --resume <id>` で手で開き直した後、--move が attach の画面だけを閉じに行き、4 回続けて移せなかった。idle は会話が裏の処理を
         残してターンを終えた控え（idle の返り値。_held が working をターンの途中と見ない）。"""
@@ -290,9 +294,8 @@ class DeptTalk(_Talk):
                 return held, False
             stuck = self._type_exit()
             return ((1, f"部署の窓 {pane} の前の会話を終えられない（{stuck}）") if stuck else None), True
-        if not launch.to_shell(pane, h, self.ports.pause):
-            return (1, f"部署の窓 {pane} をシェルに戻せない（{launch.front_note(pane, h)}）"), False
-        return None, False
+        other = launch.held_by_other(pane, h)
+        return ((1, f"部署の窓 {pane} をシェルに戻せない（{other}）") if other else None), False
 
     def _foreign_front(self) -> str | None:
         """部署の窓の前で、部署の会話でない会話（_own_talk が偽）が動いていれば、移せない訳と窓で閉じる手（launch.front_note）。ほかは None。
@@ -353,7 +356,7 @@ class DeskTalk(_Talk):
                 "company.session のペインも無い。窓口の会話の中で --desk を打ち直してから打ち直す）")
 
     def end(self) -> Ended:
-        """窓口の会話を終えて、窓をシェルに戻す。Ended。窓が裏の会話 job を開いた attach の画面なら、部署と同じく画面を閉じて会話を止める
+        """窓口の会話を終えて、窓をシェルに戻す。Ended。窓が裏の会話 job を開いた attach の画面なら、部署と同じく会話を止める
         （/exit は attach だけを閉じ、会話が残る）。ほかは /exit を打つ。"""
         pane, ports = self.pane, self.ports
         assert pane is not None   # cannot_end が、居るペインの分からない会話を先に断る
@@ -363,11 +366,7 @@ class DeskTalk(_Talk):
             return self._ended(f"窓 {pane} を読めない（{e}）")
         if not attached:
             return self._ended(self._type_exit(), exited=True)
-        if not launch.to_shell(pane, ports.term, ports.pause):
-            return self._ended(f"窓 {pane} をシェルに戻せない（{launch.front_note(pane, ports.term)}）")
         stuck, shells = self._stop_job()
-        if stuck:
-            launch.bring_back(pane, self.way_back(False, None), ports.term)   # 会話は生きているので、閉じた画面だけを戻す
         return self._ended(stuck, shells=shells)
 
     @staticmethod

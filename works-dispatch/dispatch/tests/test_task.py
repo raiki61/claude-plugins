@@ -18,7 +18,6 @@ from .gitworld import WorktreeHerdr
 from .worlds import BG, TaskWorld
 import dispatch
 import calls
-import deptfind
 import deptbrief
 import deptstart
 import gitx
@@ -270,14 +269,23 @@ class Task(TaskWorld):
         self.assertEqual(ports.term.writes[0][0], "open_worktree")
         self.assertIn("task/fix  a1  started", out)
 
-    def test_session_that_does_not_appear_is_launch_failed_with_the_screen(self) -> None:
-        ports = self.ports(starts=False)
-        ports.term.screen = "Error: something\n$ "
+    def test_a_start_claude_refuses_is_launch_failed_with_what_it_said(self) -> None:
+        # フォルダを信頼していないなど。確認の画面で待たずに断られるので、訳を出して終わり、窓には何も開かない
+        ports = self.ports()
+        ports.run_account = lambda line, cwd: (False, "Workspace not trusted. Run `claude` in /w once\nand accept the trust prompt, then retry.")
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 1, out)   # 起きなかったことを終了の値でも知らせる
         self.assertIn("task/fix  a1  launch_failed", out)
-        self.assertIn(f"「直し」の裏の会話が出ない（{deptfind.STARTED_LOOKS} 回見た。画面の終わり: Error: something $）", out)
-        self.assertFalse([w for w in ports.term.writes if w[0] == "run" and " attach " in w[2]])
+        self.assertIn("Workspace not trusted. Run `claude` in /w once and accept the trust prompt, then retry.", out)
+        self.assertFalse([w for w in ports.term.writes if w[0] == "run"])
+
+    def test_nothing_is_started_when_something_else_is_in_front_of_the_places_window(self) -> None:
+        ports = self.ports()
+        ports.term.shell_in_front = lambda pane: False
+        rc, out = self.run_task(ports)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("task/fix  a1  pane_busy", out)
+        self.assertFalse([w for w in ports.term.writes if w[0] == "run"])
 
     def test_desk_attributes_copied_by_git_worktree_add_are_not_kept(self) -> None:
         # git worktree add は本社の config.worktree を新しい worktree に写す。窓口の会話の id や前の名前が部署に残らない
@@ -328,20 +336,13 @@ class Task(TaskWorld):
         attrs = self.g.worktree_attrs(path)
         self.assertEqual((attrs.get("session"), attrs.get("launched")), ("bg0-full", seen[0]["launched"]))
 
-    def test_a_session_that_appears_late_is_found_and_attached(self) -> None:
-        # Windows の claude --bg は、裏の会話が一覧に出るまで 2〜3 秒かかる。1 回目に見えなくても、見直して見つけ、attach を打つ
-        ports = self.ports()
-        real = ports.list_sessions
-        looks: list[str | None] = []
-
-        def late(config_dir: str | None, include_done: bool = False) -> list[Session]:
-            looks.append(config_dir)
-            return real(config_dir, include_done) if len(looks) > 3 else []
-        ports.list_sessions = late
+    def test_a_talk_missing_from_the_list_is_still_attached_by_the_id_claude_printed(self) -> None:
+        ports = self.ports(starts=False)
         rc, out = self.run_task(ports)
         self.assertEqual(rc, 0, out)
         self.assertIn("task/fix  a1  started", out)
-        self.assertTrue([w for w in ports.term.writes if w[0] == "run" and " attach " in w[2]])
+        self.assertEqual([w[2] for w in ports.term.writes if w[0] == "run"][1:], ["claude-a1 attach bg0"])
+        self.assertEqual(self.g.worktree_attrs(self.place(ports))["job"], "bg0")
 
     def test_same_account_caller_gets_sendmessage_and_becomes_the_boss(self) -> None:
         dirs = two_accounts(self.cfg)

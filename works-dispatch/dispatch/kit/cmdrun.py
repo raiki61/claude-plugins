@@ -12,7 +12,7 @@ import subprocess
 import typing
 from collections.abc import Mapping, Sequence
 
-__all__ = ["Runner", "run"]
+__all__ = ["Runner", "run", "run_apart"]
 
 
 class Runner(typing.Protocol):
@@ -24,8 +24,18 @@ class Runner(typing.Protocol):
 def run(argv: Sequence[str], env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """argv を起動して待ち、subprocess.CompletedProcess（stdout・stderr は字）を返す。env が None ならこのプロセスの環境のまま。
     コマンドが無ければ outcome.CommandMissing。"""
+    return _run(argv, env=env)
+
+
+def run_apart(argv: Sequence[str], cwd: str, env: Mapping[str, str]) -> subprocess.CompletedProcess[str]:
+    """run と同じに、フォルダ cwd で、打った端末から切り離して（標準入力は空・新しいセッション）起動して待つ。対話のシェル（-i）を起動しても
+    打った端末の前を取らず、確かめの画面を端末に出さない。"""
+    return _run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+
+
+def _run(argv: Sequence[str], **how: typing.Any) -> subprocess.CompletedProcess[str]:
     try:
-        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", **how)
     except FileNotFoundError as e:
         from kit.outcome import CommandMissing   # 毎回走るフックが読むモジュールを増やさないよう、要るときだけ読む
         raise CommandMissing(f"コマンド {argv[0]} が PATH に見つからない。入れていなければ入れ、入れてあれば在るフォルダを PATH に足して打ち直す") from e

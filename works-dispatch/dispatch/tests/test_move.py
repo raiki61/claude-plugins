@@ -50,8 +50,7 @@ class Move(MoveWorld):
             rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.stopped, [("c1", "d")])   # 前の会話を前のアカウントで止めてから
-        keys = [w for w in self.ports.term.writes if w[0] == "send_keys"]
-        self.assertEqual([k[2] for k in keys], ["ctrl+z", "escape"])   # 窓の attach の画面をシェルに戻す（d7d50c の 1）
+        self.assertFalse([w for w in self.ports.term.writes if w[0] == "send_keys"])   # 会話を止めれば attach の画面も終わるので、窓にキーを送らない
         (got,) = seen
         self.assertEqual((got["ns"].task, got["ns"].branch, got["ns"].only_account, got["ns"].role), ("調べ", "dept/a", "a2", "調べ役"))
         # 止めた会話の長い id と短い id を渡す（--task の道が、一覧に残る止めた会話を別の会話と数えない。場の部署は worlds.FlowWorld の s-dept と d）
@@ -398,7 +397,11 @@ class Move(MoveWorld):
                 self.ports.term.screen = self.READY
                 self.ports.term.front[self.window] = ["claude-a1", "attach", "d"]
                 order: list[tuple[str, str]] = []
-                self.ports.stop_session = lambda config_dir, job: noted(order, ("talk", job), (True, ""))
+
+                def noted_stop(config_dir: str | None, job: str) -> tuple[bool, str]:
+                    self.ports.term.end_attach(job)
+                    return noted(order, ("talk", job), (True, ""))
+                self.ports.stop_session = noted_stop
 
                 def noted_shells(job: str, got: StoppedShells | None = shells) -> StoppedShells | None:
                     return noted(order, ("shells", job), got)

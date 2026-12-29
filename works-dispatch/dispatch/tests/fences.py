@@ -58,7 +58,7 @@ WRITES = {
     # keys は部署と窓口の会話の窓にコマンド（/clear・/compact・/exit・/reload-plugins）を、打った字を控えてから打つ（type_command）。
     # turn は PR の会話に /catchup と --then のコマンドを、land はリベースと赤のタスクを窓に送る
     "prompt": {"nodes/turn.py", "nodes/keys.py", "nodes/land.py"},
-    "send_keys": {"nodes/launch.py", "nodes/keys.py"},   # launch は止まった attach を Ctrl-C で終わらせ、keys は残った文に Enter と Ctrl+U を足す
+    "send_keys": {"nodes/launch.py", "nodes/keys.py"},   # launch は起動の確認の画面を Esc で取り消し、keys は残った文に Enter と Ctrl+U を足す
     # herdr: ブランチの場所（元の clone の git worktree）を作る・開く・消す、作業場を畳む
     "create_worktree": {"nodes/provision.py"},
     "open_worktree": {"nodes/provision.py"},
@@ -145,7 +145,7 @@ def d2_no_sh(root: Root) -> list[str]:
 # D3: ノードが流れを知らないよう、ノードから読んではいけない物。ほかのノードと、流れを持つ側（入口・入口から分けた流れ・フック）
 UPWARD = {"dispatch", "orders", "askflow", "delivers", "compacts", "roster", "landing", "landgate", "landplace", "landbatch",
           "landafter", "landtidy", "calls", "aftercalls", "treeasks", "move", "movestop", "movelaunch", "handoversteps", "movehold", "moverestart", "reorg", "desks", "autodesk", "retire", "retiresafe", "starts", "installed",
-          "queuerun", "convos", "queues", "endings", "askedwork", "leftovers", "shaperole", "says", "posts", "nudges", "catchups", "catchup_depts", "catchup_judge", "catchup_sent", "catchup_busy", "catchup_stepback", "catchup_ask", "catchup_fold", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptfind", "deptorder", "shapes", "inits",
+          "queuerun", "convos", "queues", "endings", "askedwork", "leftovers", "shaperole", "says", "posts", "nudges", "catchups", "catchup_depts", "catchup_judge", "catchup_sent", "catchup_busy", "catchup_stepback", "catchup_ask", "catchup_fold", "catchup_open", "catchup_tidy", "rounds", "deptstart", "deptbrief", "deptorder", "shapes", "inits",
           "cleans", "deliver_find", "deliver_close", "deliver_reach", "wake_vacant", "wake_handoff", "wake_check", "wake_warm", "wake_wait", "askboss", "asknew", "askqueue", "queuecmds", "routing", "repocmds", "askcmds", "companycmds", "goalcmds", "movecmds", "placecmds", "startcmds", "viewcmds",
           "roleshape", "roleseat", "roleopen", "rolesize", "treelines"}
 # D3 を破っていると分かっていて、まだ直していない読み（ノード, 読む物）。増やさない。直したら消す（消し忘れはチェックが誤りにする）

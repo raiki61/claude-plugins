@@ -82,12 +82,13 @@ def of_root(lost: Iterable[Lost], root: str) -> list[Lost]:
 
 
 def retire(e: Lost, source: str, ports: Ports) -> tuple[bool, str]:
-    """lost の 1 件を畳む: ペインをシェルに戻し、動いている会話を止めてから、残りを clean.retire_lost で消す。source は会話の一時の置き場を
+    """lost の 1 件を畳む: ペインの前にほかの物が居ないのを見て、動いている会話を止めてから、残りを clean.retire_lost で消す。source は会話の一時の置き場を
     写す先の元の clone（cleankeep.keep_tmp）。(畳めたか, 訳か畳んだ中身)。書く口。止められない・写せない・消せない物が在れば、そこで
     止めて残す（打ち直せば、残った物から続く）。"""
     for pane in e["panes"]:
-        if not launch.to_shell(pane["pane_id"], ports.term, ports.pause):
-            return False, f"窓 {pane['pane_id']} をシェルに戻せない（{launch.front_note(pane['pane_id'], ports.term)}）"
+        held = launch.held_by_other(pane["pane_id"], ports.term)
+        if held:
+            return False, f"窓 {pane['pane_id']} を閉じられない（{held}）"
     for s in e["sessions"]:
         job = chat.attach_id(s)
         if not clean.ended(s):

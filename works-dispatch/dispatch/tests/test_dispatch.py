@@ -301,12 +301,12 @@ class Main(unittest.TestCase):
         place = next(w["path"] for w in ports.term.worktrees(gitx_source(self.cfg)) if w["linked"])
         self.assertNotIn("gh-user", self.g.worktree_attrs(place))
 
-    def test_untrusted_source_still_launches_and_says_the_dialog_will_show(self) -> None:
+    def test_untrusted_source_still_launches_and_says_the_launch_may_be_refused(self) -> None:
         ports = FakePorts([pr(1)], git=self.g)
         ports.trust_outcome = "source_untrusted"
         rc, out = run_main(["--config", self.cfg, "--no-second"], ports)
         self.assertEqual(rc, 0)
-        self.assertIn("#1: どのアカウントも元の clone を信頼していないので、Claude Code がフォルダの信頼の確認を出す", out)
+        self.assertIn("#1: どのアカウントも元の clone を信頼していないので、Claude Code が起動を断ることがある", out)
         self.assertEqual(bg_starts(ports), [("P0", "#1")])
 
     def test_no_second_sends_only_catchup(self) -> None:

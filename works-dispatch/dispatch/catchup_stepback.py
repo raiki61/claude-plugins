@@ -32,7 +32,7 @@ def step_back(rnd: Round, places: Iterable[Place], names: Mapping[str, str], tur
     部署の裏の会話・worktree・ブランチは残す（--retire しない。レビューの指摘を、事情を知った同じ会話へ --ask で回すため。次の --ask が作業場を開き直す: convos.revive）。
     閉じるのは、窓が開いていて、部署の場所の会話がどれも手すきか止まっていて、受けたタスクを結果報告し終え、順番待ちにタスクが無く、未コミットの
     変更もローカルにしか無い commit・stash も無いときだけ（2026-10-29 に example-app で、相手の番の PR の部署の窓が 8 つ開いたまま残った。
-    持ち主「部署も同じ扱いにして」）。窓の前の attach の画面は Ctrl+Z でシェルに戻してから閉じる（launch.to_shell。裏の会話は止まらない）。
+    持ち主「部署も同じ扱いにして」）。窓の前の attach の画面は窓と一緒に閉じる（裏の会話は止まらない）。
     whose-turn が材料を取り切れなかった PR（turn.limited）の窓は閉じない。返すのは報告の行。"""
     places = [p for p in places if p.get("workspace")]
     if not places:
@@ -74,17 +74,13 @@ def _close_window(rnd: Round, p: Place, name: str, where: str) -> str:
     path, ports = p["path"], rnd.ports
     try:
         panes = [x["pane_id"] for x in ports.term.panes() if x.get("workspace_id") == p["workspace"]]
-        other = [x for x in panes if not ports.term.shell_in_front(x)
-                 and not any(" attach " in f" {c} " for c in ports.term.foreground(x))]
+        other = [x for x in panes if launch.front_kind(x, ports.term)[0] not in (launch.SHELL, launch.ATTACH)]
     except term.Error as e:
         return f"{where}: 自分の番でない PR だが、窓のペインを読めないので残した（{e}）"
     if other:
         return f"{where}: 自分の番でない PR だが、窓のペイン {', '.join(other)} の前で attach の画面でない物が動いているので残した"
     if rnd.a.dry_run:
         return f"{where}: 自分の番でない PR なので、部署の窓を閉じる（会話と worktree は残す）"
-    stuck = [x for x in panes if not launch.to_shell(x, ports.term, ports.pause)]
-    if stuck:
-        return f"{where}: 自分の番でない PR だが、窓のペイン {', '.join(stuck)} の attach の画面をシェルに戻せないので残した"
     rel = clean.release(rnd.repo.source, path, ports.term)
     return f"{where}: " + (f"自分の番でない PR だが、部署の窓を閉じられなかった（{rel['detail']}）" if rel["status"] == "close_failed" else
                            f"自分の番でない PR だが、部署の窓は {term.NAME} にもう開いていなかった" if rel["status"] == "none" else
