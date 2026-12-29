@@ -223,9 +223,7 @@ Do not bump versions (the commit SHA is the version). \
 A feat or fix commit needs a body that says what changes for users; a commit that changes nothing for users (fixing review findings on the same branch, etc.) takes another type such as refactor or docs (「作業ブランチで」 of docs/releasing.md). \
 Do not run tests locally; run only the light check, bash scripts/light-check.sh (「試験」 of the root CLAUDE.md). \
 When done, put the branch into main yourself with --land <your department's name>. If it stops because main has moved ahead, rebase onto origin/main, push, and run it again. \
---land also waits for main's CI on what it landed (the `verify` command, tests/ci-wait.py; up to about an hour), so end the turn while it runs. Exit 0 means landed and CI green: deliver. \
-If it says it reverted your commits, main is already back: on your branch run the `git revert <commit>` it prints to bring your changes back, fix them, and run --land again. \
-If CI is red and it did not revert, follow the next step it prints. Deliver only after CI is green or the red is handed over as that step says (docs/adr/0080-deliver-after-main-ci-green.md, 0081-land-reverts-its-own-red.md). \
+--land also waits for main's CI (up to an hour). Exit 0: deliver. If it reverted you, run the `git revert` it prints, fix, land again. Other red: follow the step it prints (docs/adr/0081-land-reverts-its-own-red.md). \
 If auto mode's permission check blocks --land, do not retry; ask the front desk (--ask claude-plugins) to run --land <department name> for you, and deliver with that ask's id as the holder of an open question (an open question alone does not reach the front desk). \
 Do not commit after delivering (fix review findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (leftover local changes, candidates for the next ask, etc.), deliver again with --deliver --again; what is only on the screen does not reach the front desk. \
@@ -320,9 +318,7 @@ Do not bump versions (the commit SHA is the version). \
 A feat or fix commit needs a body that says what changes for users; a commit that changes nothing for users (fixing review findings on the same branch, etc.) takes another type such as refactor or docs (「作業ブランチで」 of docs/releasing.md). \
 Do not run tests locally; run only the light check, bash scripts/light-check.sh (「試験」 of the root CLAUDE.md). \
 When done, put the branch into main yourself with --land <your department's name>. If it stops because main has moved ahead, rebase onto origin/main, push, and run it again. \
---land also waits for main's CI on what it landed (the `verify` command, tests/ci-wait.py; up to about an hour), so end the turn while it runs. Exit 0 means landed and CI green: deliver. \
-If it says it reverted your commits, main is already back: on your branch run the `git revert <commit>` it prints to bring your changes back, fix them, and run --land again. \
-If CI is red and it did not revert, follow the next step it prints. Deliver only after CI is green or the red is handed over as that step says (docs/adr/0080-deliver-after-main-ci-green.md, 0081-land-reverts-its-own-red.md). \
+--land also waits for main's CI (up to an hour). Exit 0: deliver. If it reverted you, run the `git revert` it prints, fix, land again. Other red: follow the step it prints (docs/adr/0081-land-reverts-its-own-red.md). \
 If auto mode's permission check blocks --land, do not retry; ask the front desk (--ask claude-plugins) to run --land <department name> for you, and deliver with that ask's id as the holder of an open question (an open question alone does not reach the front desk). \
 Do not commit after delivering (fix review findings before landing). \
 If something needing the front desk's or the owner's judgment comes up after delivering (leftover local changes, candidates for the next ask, etc.), deliver again with --deliver --again; what is only on the screen does not reach the front desk. \
