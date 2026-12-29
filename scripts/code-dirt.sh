@@ -54,8 +54,9 @@ python_bodies() {
     git grep -z -l "^''':'" -- ':(exclude)*.py'
 }
 # 名前を全部のファイルで突き合わせるので、本体を 1 回の起動で渡す（xargs で割ると、別の回のファイルが使う名前が当たりになる）。
-# 落とすのは、*types.py の「字下げした 名前: 型」の行を指す当たりだけ（訳は頭の vulture の項）。vulture は当たりが 1 件でもあると、読めない
-# ファイルが在っても 3 を返すので、標準エラーに出る「パス:行: 訳」の行も一緒に読み、落とさなかった行が 1 つでもあれば赤にする
+# 落とすのは、*types.py の「字下げした 名前: 型」の行を指す当たりだけ（訳は頭の vulture の項）。= の在る行は、TYPE_CHECKING の下の別名か定数なので
+# 落とさない（TypedDict のフィールドは値を持てない）。vulture は当たりが 1 件でもあると、読めないファイルが在っても 3 を返すので、標準エラーも
+# 一緒に読み、落とさなかった行が 1 つでもあれば赤にする
 check_unused() {
     local body=() f rcs
     while IFS= read -r -d '' f; do body+=("$f"); done < <(python_bodies)
@@ -63,11 +64,11 @@ check_unused() {
         function is_field(path, line,    text, n) {
             while ((getline text < path) > 0 && ++n < line) {}
             close(path)
-            return text ~ /^[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:/
+            sub(/#.*/, "", text)
+            return text ~ /^[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*:[^=]*$/
         }
         $1 ~ /types\.py$/ && $3 ~ /^ unused variable / && is_field($1, $2 + 0) { next }
-        { print }
-        /^[^:]+:[0-9]+: / { found = 1 }
+        { print; found = 1 }
         END { exit found + 0 }'
     rcs=("${PIPESTATUS[@]}")
     # vulture の終わりの値: 0 は当たりなし、3 は当たりあり、1 と 2 は読めないファイルか引数の誤り
