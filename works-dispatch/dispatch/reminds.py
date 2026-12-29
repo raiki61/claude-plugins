@@ -266,12 +266,16 @@ def notify(inbox: InboxDir, common_dir: Callable[[str], str | None], now: float,
     return out
 
 
-def _asker(row: LogRow) -> tuple[str | None, str | None]:
-    """タスクの行 row の依頼元の (名前, 会社の受信箱)。依頼元（boss）を書いていない前の版の行では、打った側と、本文を置いた受信箱。"""
+def _asker(row: LogRow, common_dir: Callable[[str], str | None]) -> tuple[str | None, str | None]:
+    """タスクの行 row の依頼元の (名前, 会社の受信箱)。依頼元（boss）を書いていない前の版の行では、打った側と、その作業場の会社の受信箱（作業場が
+    もう無ければ、本文を置いた受信箱）。"""
     boss = row.get("boss")
-    if boss is None:
-        return logrow.party_of(row.get("from")).get("name"), os.path.dirname(row.get("file") or "")
-    return logrow.party_of(boss).get("name"), logrow.party_of(boss).get("inbox")
+    if boss is not None:
+        return logrow.party_of(boss).get("name"), logrow.party_of(boss).get("inbox")
+    sender = logrow.party_of(row.get("from"))
+    place = sender.get("place")
+    common = common_dir(place) if place and os.path.isdir(place) else None
+    return sender.get("name"), deliver.inbox_of(common) if common else os.path.dirname(row.get("file") or "")
 
 
 def notify_late(inbox: InboxDir, company: str, common_dir: Callable[[str], str | None], now: float, dry_run: bool = False, reach: Reach | None = None) -> list[str]:
@@ -282,7 +286,7 @@ def notify_late(inbox: InboxDir, company: str, common_dir: Callable[[str], str |
         return []   # ほかの会社のログをたどるのは、知らせる物が在りそうなときだけ
     out = []
     for x in blocked.late(todo.inboxes_from([inbox], common_dir).rows, now, untold=True):
-        name, home = _asker(x.ask)
+        name, home = _asker(x.ask, common_dir)
         if not name or home != inbox:
             continue
         to = logrow.party_of(x.ask.get("to"))

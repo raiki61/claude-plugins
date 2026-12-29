@@ -65,8 +65,9 @@ class WakeFlowQueue(FlowBase):
 
     def test_an_ask_records_its_reply_deadline_and_who_waits_for_it(self) -> None:
         self.listen("調べ", self.dept_place())
-        rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて", "--on", "来週")
-        self.assertEqual((rc, wakequeue.queued(self.inbox, self.dept_place())), (2, []), out)   # 読めない期限では頼まない
+        for on in ("来週", "2001-01-02"):   # 読めない期限と、もう過ぎた期限では頼まない
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて", "--on", on)
+            self.assertEqual((rc, wakequeue.queued(self.inbox, self.dept_place())), (2, []), out)
         rc, out = self.main(self.src, "--ask", "調べ", "--text", "これを調べて", "--on", "2099-01-02")
         self.assertEqual(rc, 0, out)
         (row,) = [r for r in deliver.records(self.inbox) if r.get("kind") == "ask"]

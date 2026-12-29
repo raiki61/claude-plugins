@@ -34,6 +34,8 @@ class Late(unittest.TestCase):
         self.assertEqual(self.late(ask("a", 1, on=5 * DAY), ask("a", DAY), now=3 * DAY), [])
         self.assertEqual(self.late(ask("a", 1, on=5 * DAY), ask("a", DAY), now=5 * DAY), ["a"])
         self.assertEqual(self.late(ask("a", 1, on=50), ask("a", DAY), now=2 * DAY - 1), [])   # 頼み直した時に、もう過ぎていた
+        failed: LogRow = {**ask("a", 2, on=50), "status": "failed"}
+        self.assertEqual(self.late(ask("a", 1, on=5 * DAY), failed, now=3 * DAY), [])   # 通らなかった頼み直しは、期限を替えない
 
     def test_an_ask_is_told_once_for_each_time_it_was_asked(self) -> None:
         told: LogRow = {"id": AskId("a"), "kind": "reminded", "at": 2 * DAY}

@@ -372,9 +372,10 @@ class _Asking(asknew.NewDept):
         links["boss"] = askboss.party_of(deptattrs.Attrs.of(self.boss))   # 頼み直しでは、打った側（from）と違う会社に居ることがある
         on = getattr(a, "on", None)   # 機械が組んだタスク（合図・起動・リマインダー）は --on を持たず、既定の期限（taskcore/blocked）になる
         if on is not None:
-            links["on"] = remind.parse_on(on)
-            if links["on"] is None:
-                print(f"止めた: 返事の期限 --on {on} を日時に読めない（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM）")
+            links["on"] = due = remind.parse_on(on)
+            if due is None or due <= self.ports.now():
+                print(f"止めた: 返事の期限 --on {on} を、これから来る日時に読めない（ローカルの時刻の YYYY-MM-DD か YYYY-MM-DDTHH:MM。日付だけなら"
+                      "その日の 0 時なので、今日中なら時刻まで書く）")
                 return 2
         self.links = links
         # 依頼元の場所は、頼んだ会話の部署の場所（here）。打った場所（cwd）を書くと、部署の会話がシェルで本社へ移って打ったタスクを、

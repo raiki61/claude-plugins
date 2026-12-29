@@ -26,14 +26,14 @@ class Late(typing.NamedTuple):
 
 
 def _due(at: float, on: object) -> float:
-    """時刻 at に頼んだタスクの返事の期限。頼むときに決めた日時 on か、決めていないか、頼み直した時にもう過ぎていれば、at から REPLY_WITHIN。"""
+    """時刻 at に頼んだタスクの返事の期限。頼むときに決めた日時 on。決めていないか、頼み直した時にもう過ぎていれば、at から REPLY_WITHIN。"""
     return on if isinstance(on, (int, float)) and on > at else at + REPLY_WITHIN
 
 
 def late(rows: Sequence[LogRow], now: float, untold: bool = False) -> list[Late]:
     """返事の期限を過ぎても閉じていないタスク（頼んだ順）。人の回答待ちの物は、受けた部署が動けないので入れない。決めた期限は、頼み直した行が
-    持たなくても続く。untold なら、今の頼みについてもう知らせた物（後の reminded の行が在る物）を除く。"""
-    on = {r.get("id"): r.get("on") for r in rows if r.get("kind") == "ask" and r.get("on") is not None}
+    持たなくても続く（通らなかった頼み直しの期限は使わない）。untold なら、今の頼みについてもう知らせた物（後の reminded の行が在る物）を除く。"""
+    on = {r.get("id"): r.get("on") for r in rows if r.get("kind") == "ask" and r.get("status") != "failed" and r.get("on") is not None}
     told = {r.get("id"): r.get("at") or 0 for r in rows if r.get("kind") == remind.REMINDED}
     out: list[Late] = []
     for r in ledger.open_asks(rows):
