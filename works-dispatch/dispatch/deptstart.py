@@ -6,13 +6,11 @@ dispatch.py から分けた（役目で分ける。docs/standards/module-boundar
 
 from __future__ import annotations
 
-import json
 import os
 import typing
 
 import config
 import deptbrief
-import deptfind
 import deptorder
 from kit import filex
 from kit.outcome import Refused
@@ -28,6 +26,7 @@ from ports import chat, term
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from companytypes import Own
+    from taskcore.ids import JobId
     from depttypes import PlaceStatus, StartWord, TalkRef
     from plantypes import PlanItem, PlanRow, TaskRow
     from porttypes import Place
@@ -47,9 +46,9 @@ def _task(rnd: Round, extra_attrs: Mapping[str, str | None] | None = None, tail:
     """部署を 1 つ立てる（会社の形の設計 9.1）。rnd は入口の 1 回（rounds.Round）。
     場所は PR と同じ決まり（provision.prepare_task。herdr が元の clone の子の作業場として
     worktree を作る）、アカウントは同じ割り振り（accounts.rank と assign.plan。1 件なので、使用率が上限に届かないアカウントのうち
-    順の頭）。部署の属性を git に書き（provision.mark）、その作業場のペインで Claude Code の裏の会話を起動し（launch.start_background。
-    裏の会話が自分で worktree を作らないよう、templates/department-settings.json で worktree.bgIsolation を none にする）、会話の一覧から
-    会話の id を読んで属性に足し、同じペインで attach する（launch.attach）。表示名と札は --sync と同じ組み立て（sync）。
+    順の頭）。部署の属性を git に書き（provision.mark）、その作業場で Claude Code の裏の会話を起動し（launch.start_background。
+    裏の会話が自分で worktree を作らないよう、templates/department-settings.json で worktree.bgIsolation を none にする）、起動のコマンドが
+    出した会話の id を属性に足し、作業場のペインで attach する（launch.attach）。表示名と札は --sync と同じ組み立て（sync）。
 
     置き場とブランチを下回りが決めるために、Claude Code に worktree を作らせず、先に作った worktree の中で起動する。WorktreeCreate のフックでも
     置き場とブランチは決められた（2026-10-16 に試した）が、フックはその会話の中の全部の worktree（サブエージェントの isolation など）を
@@ -342,29 +341,30 @@ class _TaskStart:
         return None
 
     def start(self) -> None:
-        """用意できた作業場に属性を書き、裏の会話を起動し、起動を送れたら窓につなぐ。
+        """用意できた作業場に属性を書き、裏の会話を起動し、窓につなぐ。
 
         --ask のタスク（extra_attrs の ask）を誰が持つかは、作業場の属性 company.ask の 1 つで決まる: 終わった後にこの作業場に在れば
-        この部署が持ち、無ければ持たない。起動した会話が始まりに読むので起動の前に書き（書けなければ起動しない）、届いていないと分かれば消す
-        （例外で抜けるときも）。打ち込んだ後に会話が起きたかを確かめられなければ、届いたとみなして残す（消すと 2 つの部署が持ちうる）。ログの sent・取り（taskclaim）・順番待ちに戻すかは、どれもこの属性に従う（asknew._log_new）。"""
+        この部署が持ち、無ければ持たない。起動した会話が始まりに読むので起動の前に書き（書けなければ起動しない）、起動しなければ消す
+        （例外で抜けるときも）。ログの sent・取り（taskclaim）・順番待ちに戻すかは、どれもこの属性に従う（asknew._log_new）。"""
         path, pane = self.prov["path"], self.prov["pane"]
         assert path is not None and pane is not None   # 用意できた（ready の）場所には、パスもペインも在る
         self.path, self.window = path, pane
         task = (self.extra_attrs or {}).get("ask")
+        self.result = "launch_failed"
         try:
             self.mark_place()
             if task and self.ports.attrs(path).ask != task:
-                self.result = "launch_failed"
                 self.notes.append("受けたタスクの番号を部署の属性に書けないので、会話を起動しなかった")
-            elif self.launch() == "sent":
-                self.attach()
+            elif job := self.launch():
+                self._receive()
+                self.attach(job)
         finally:
             if task and not self.received and self.ports.attrs(path).ask in (None, task):   # 書く前に失敗すれば、前のタスクの番号が残っている
                 self._let_go()
 
     def _receive(self) -> None:
-        """最初の文が部署に届いた（会話が始まった・確認の画面に人が答えれば始まる・始まっていないと言い切れない）。順番待ちから手元に取って頼み直した件（--take --ask。
-        wakequeue.Held）なら、届いたその場で知らせる。ここから後は、どう終わっても部署がタスクを持つ。"""
+        """最初の文が部署に届いた（会話が始まった）。順番待ちから手元に取って頼み直した件（--take --ask。wakequeue.Held）なら、届いたその場で
+        知らせる。ここから後は、どう終わっても部署がタスクを持つ。"""
         self.received = True
         hand = getattr(self.a, "hand", None)
         if hand:
@@ -382,8 +382,8 @@ class _TaskStart:
         ports, repo, path, attrs = self.ports, self.repo, self.path, self.attrs
         distrust = rolelaunch.distrust(ports, self.chosen, repo.source, path, self.cfg.accounts)
         if distrust:
-            why = "どのアカウントも元の clone を信頼していないので、" if distrust == "source_untrusted" else f"信頼の印を付けられない（{distrust}）。"
-            self.notes.append(f"{why}{chat.NAME} がフォルダの信頼の確認を出す")
+            why = "どのアカウントも元の clone を信頼していない" if distrust == "source_untrusted" else f"信頼の印を付けられない（{distrust}）"
+            self.notes.append(f"{why}ので、{chat.NAME} が起動を断ることがある（元の clone で一度 {chat.NAME} を起動して信頼してから頼み直す）")
         try:
             provision.hide_claude_dir(repo.source, ports.git)
             # 本社の属性が部署に写って残ると、部署が窓口の会話を自分の会話と取り違える（まっさらな環境での 4 回目の試しの 3）。
@@ -394,10 +394,9 @@ class _TaskStart:
             # company.pid は --desk だけが本社に書く（--desk は部署の worktree で止まる）ので、部署の場所に在れば写った物。使い直した
             # 場所（前の版で作った PR の作業場など）でも消す（残ると部署が窓口の席と見られ、役の本文を受けない）
             copied = {**provision.copied(office, ports.git.worktree_attrs(path), attrs), "pid": None}
-            # 前の回の確認で止まった起動の印は消す（残ると、今から起動する会話もフックが印を見て attach を打ち、この後の attach と重なる）
-            # 前の会話の id も消す（起動した会話の id は attach が書く）。前の id が残ったまま始まった会話を、会話の始まりのフックは手で
+            # 前の会話の id は消す（起動した会話の id は attach が書く）。前の id が残ったまま始まった会話を、会話の始まりのフックは手で
             # 起動した会話と見て、起動した値（company.launched）を消す（roleseat.hand_seat）
-            provision.mark(path, repo.source, {**copied, **attrs, "session": None, "job": None, provision.BLOCKED_START: None}, ports.git)
+            provision.mark(path, repo.source, {**copied, **attrs, "session": None, "job": None}, ports.git)
             placed = ports.attrs(path)   # 書いた後の場所の属性
             if not role.is_pr(placed) and not placed.base:   # PR の部署は main に入れない
                 # この部署がメインブランチを知った位置（ブランチを作ったときの origin のメインブランチ）。--land の書き換えの取り合いのゲートが、ここより後に
@@ -409,8 +408,8 @@ class _TaskStart:
             self.notes.append(f"部署の属性を書けなかった（{e}）。--tree に役・依頼元が出ず、--sync で札を付け直せず、--clean が部署を片付けない"
                               "。前の会話の id が残っていれば、起動した会話は手で起動した物と見られ、次の区切りで起動し直される")
 
-    def launch(self) -> StartWord | PlaceStatus:
-        """役と受け持ちの設定を書き、裏の会話を起動する。起動の結末（sent・blocked など）を返す。"""
+    def launch(self) -> JobId | None:
+        """役と受け持ちの設定を書き、裏の会話を起動する。起動した会話の短い id。起動しなければ、訳を注記に足して None。"""
         a, ports, path = self.a, self.ports, self.path
         self.row["label"] = self.pane_label
         settings = ports.department_settings()
@@ -422,47 +421,41 @@ class _TaskStart:
                 settings = rolelaunch.write_settings(folder, rolelaunch.settings_for(self.the_role, self.duty))
             except (OSError, TypeError) as e:
                 self.notes.append(f"役 {self.role_name} と受け持ちの設定を書けなかったので、それらの設定なしで起動する（{e}）")
-        talk = launch.Talk(a.task, settings, self.brief.text(self.caller, self.account, self.run), model=self.model, effort=self.effort)
-        got = launch.start_background({"account": self.chosen, "label": self.pane_label}, self.window, talk, ports.term, launch.Shell(pause=ports.pause))
-        if got["detail"]:
-            self.notes.append(got["detail"])
-        self.result = got["status"]
-        if got["status"] == "blocked":
-            self._receive()   # 起動のコマンドは最初の文を持って待っていて、人が答えれば会話が始まる
-            # 確認に答えた後に始まる会話が、この印を見て自分を部署の会話として属性に書き、このペインに attach を打つ
-            # （roleseat.take_seat。2026-12-06、my_notes のタスク 265241）
-            try:
-                provision.mark(path, self.repo.source, {provision.BLOCKED_START: json.dumps(
-                    {"pane": self.pane, "command": self.chosen.get("command")}, ensure_ascii=False)}, ports.git)
-                self.notes.append("確認に答えて始まった会話は、自分を部署の会話として属性に書き、このペインに attach を打つ")
-            except (gitx.GitError, OSError) as e:
-                self.notes.append(f"確認で止まった起動の印を書けなかった（{e}）。確認に答えて始まった会話は属性に書かれない")
-        return got["status"]
-
-    def attach(self) -> None:
-        """起動した裏の会話を一覧で見つけ、id を属性に書いて窓につなぎ、表示名と札を付ける。"""
-        a, ports, path, pane = self.a, self.ports, self.path, self.window
-        talk = deptfind.started(ports, self.chosen.get("config_dir"), a.task, path, pane)
-        if isinstance(talk, Refused):
-            if isinstance(talk, deptfind.Unsure):
-                self._receive()
-            self.result = "launch_failed"
-            self.notes.append(talk.why)
-            return
-        self._receive()
-        sid = chat.attach_id(talk)
-        assert sid is not None   # 一覧の会話には、短い id か会話の id が在る
         try:
-            provision.mark(path, self.repo.source, {"session": talk["sessionId"], "job": sid, provision.BLOCKED_START: None},
-                           ports.git)
+            if not ports.term.shell_in_front(self.window):   # 起動しても、会話を開く窓が無い
+                self.result = "pane_busy"
+                self.notes.append(launch.BUSY)
+                return None
+        except term.Error as e:
+            self.notes.append(f"窓 {self.window} を読めないので起動しなかった（{e}）")
+            return None
+        unnamed = launch.name_pane(self.window, self.pane_label, ports.term)
+        talk = launch.Talk(a.task, settings, self.brief.text(self.caller, self.account, self.run), model=self.model, effort=self.effort)
+        job = launch.start_background(self.chosen["command"], path, talk, ports)
+        self.notes += [unnamed] if unnamed else []
+        if isinstance(job, Refused):
+            self.notes.append(job.why)
+            return None
+        return job
+
+    def attach(self, job: JobId) -> None:
+        """起動した裏の会話 job の id を属性に書いて窓につなぎ、表示名と札を付ける。"""
+        ports, path, pane = self.ports, self.path, self.window
+        try:
+            session = next((s["sessionId"] for s in ports.list_sessions(self.chosen.get("config_dir"), include_done=True) if chat.same_talk(s, (job,))), None)
+        except chat.Error as e:
+            session = None
+            self.notes.append(f"会話の一覧を読めない（{e}）")
+        try:
+            provision.mark(path, self.repo.source, {"session": session, "job": job}, ports.git)
         except (gitx.GitError, OSError) as e:
             self.notes.append(f"会話の id を属性に書けなかった（{e}）。--clean がこの部署を片付けない")
-        got = launch.attach({"account": self.chosen}, pane, sid, ports.term)
+        got = launch.attach({"account": self.chosen}, pane, job, ports.term)
         self.result = "started" if got["status"] == "attached" else got["status"]
         if got["detail"]:
-            self.notes.append(f"裏の会話 {sid} は始まったが、窓につなげなかった（{got['detail']}）")
+            self.notes.append(f"裏の会話 {job} は始まったが、窓につなげなかった（{got['detail']}）")
         self._label()
-        self.route += f"（会話 {sid}）"
+        self.route += f"（会話 {job}）"
 
     def _label(self) -> None:
         """窓と作業場に、表示名と札を付ける。書いた属性を git から読み戻して組む（--sync と同じ組み立て。名前は launch が付けた）。"""

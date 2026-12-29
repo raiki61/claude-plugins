@@ -291,59 +291,46 @@ class WakeFlowNudge(FlowBase):
         self.assertIn("company.name", out.getvalue())   # 欠けた属性の名前
         self.assertIn("a0", out.getvalue())
 
-    def test_nudge_puts_the_window_back_when_the_talk_cannot_be_stopped(self) -> None:
-        # 裏の会話を止められなければ、シェルに戻した窓を attach で戻し、動かせなかったとログに残す
+    def test_nudge_leaves_the_window_as_it_is_when_the_talk_cannot_be_restarted(self) -> None:
+        # claude が起動し直すのを断れば、窓の画面には触らず、動かせなかったとログに残す
         self.listen("調べ", self.dept_place())
         wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
         deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
-        self.restartable(stop_ok=False)
+        self.restartable(ok=False)
         rc, out = self.main(self.src, "--nudge", "調べ")
-        self.assertEqual((rc, self.prompts(), self.attaches()), (1, [], ["claude-a1 attach d"]), out)
-        self.assertIn("部署の会話 d を止められなかった", out)
-        self.assertIn("No job matching", out)   # 止める口の答え
+        self.assertEqual((rc, self.prompts(), self.attaches()), (1, [], []), out)
+        self.assertIn(self.window, self.ports.term.talking)
+        self.assertIn("respawn failed", out)   # claude の答え
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("a1", "failed")])
 
-    def test_nudge_does_not_stop_a_talk_whose_turn_starts_while_the_window_is_detached(self) -> None:
-        # 窓を見てから attach の画面を外す間にターンが始まれば（会話の一覧の busy）、止めずに窓を attach で戻す
+    def test_nudge_does_not_restart_a_talk_whose_turn_the_list_says_is_running(self) -> None:
+        # 窓の画面が手すきに見えても、会話の一覧がターンの途中（busy）と言えば起動し直さない
         self.listen("調べ", self.dept_place())
         wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
         deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable()
-        h, listed = self.ports.term, self.ports.list_sessions
+        listed = self.ports.list_sessions
         self.ports.list_sessions = lambda config_dir, include_done=False: [
-            {**x, "status": "busy"} if x.get("sessionId") == "s-dept" and self.window not in h.talking else x
+            {**x, "status": "busy"} if x.get("sessionId") == "s-dept" else x
             for x in listed(config_dir, include_done)]
         rc, out = self.main(self.src, "--nudge", "調べ")
-        self.assertEqual((rc, self.prompts(), self.stopped, self.attaches()), (1, [], [], ["claude-a1 attach d"]), out)
+        self.assertEqual((rc, self.prompts(), self.stopped, self.attaches()), (1, [], [], []), out)
         self.assertEqual([r["status"] for r in deliver.records(self.inbox) if r.get("kind") == "nudged"], ["failed"])
 
-    def test_nudge_puts_the_window_back_when_the_window_does_not_return_to_the_shell(self) -> None:
-        # attach の画面を外してもシェルが前に出なければ、止めずに終え、窓を attach で戻そうとする（会話もシェルも居ない窓を残さない）
+    def test_nudge_says_so_when_the_window_does_not_return_to_the_shell(self) -> None:
+        # 起動し直しても窓にシェルが戻らなければ、attach を打たず、前に居る物を訳に出して failed で残す
         self.listen("調べ", self.dept_place())
         wakequeue.enqueue(self.inbox, self.dept_place(), {"id": AskId("a1"), "line": "a1"})
         deliver.log(self.inbox, {"id": AskId("a1"), "kind": "held", "place": self.place, "session": SessionId("s"), "detail": "子のタスクの返事を待っている（タスク番号 c1）"})
         self.ports.term.screen = f"{'─' * 20}\n❯ \n{'─' * 20}\n"
         self.restartable()
-        h, keys = self.ports.term, self.ports.term.send_keys
-
-        def stuck(pane: str, *k: str) -> None:   # 会話の一覧の画面が残り、シェルが前に出ない
-            keys(pane, *k)
-            h.talking.add(pane)
-        h.send_keys = stuck
-        backs, real = [], convos.revive
-
-        def revive(*args: Any, **kw: Any) -> tuple[PaneId | None, str]:
-            backs.append(real(*args, **kw))
-            return backs[-1]
-        with swap(convos, "revive", convos.revive)(revive):
-            rc, out = self.main(self.src, "--nudge", "調べ")
-        self.assertEqual((rc, self.prompts(), self.stopped), (1, [], []), out)
+        self.ports.term.end_attach = lambda job: None
+        rc, out = self.main(self.src, "--nudge", "調べ")
+        self.assertEqual((rc, self.prompts(), self.stopped, self.attaches()), (1, [], ["d"], []), out)
         self.assertIn(self.window, out)
-        self.assertEqual([b[0] for b in backs], [None])   # 窓を attach で戻そうとして、戻せなかった
-        self.assertIn(backs[0][1], out)   # 戻せなかった訳を出す
         self.assertEqual([r["status"] for r in deliver.records(self.inbox) if r.get("kind") == "nudged"], ["failed"])
 
     def test_say_to_the_front_desk_without_a_listener_never_revives_or_restarts_it(self) -> None:

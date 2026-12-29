@@ -12,9 +12,10 @@ from taskcore.ids import JobId, PaneId
 from . import DISPATCH  # noqa: F401
 from . import schemacheck
 import herdr as real_herdr
+from kit.outcome import Refused
 from nodes import launch, turn
 from . import scratch
-from .portstubs import TermStub
+from .portstubs import BarePorts, TermStub
 from .typed import given
 
 if typing.TYPE_CHECKING:
@@ -22,11 +23,6 @@ if typing.TYPE_CHECKING:
     from depttypes import CommandRef, LaunchRow
     from porttypes import AgentStatus, PaneAgent, PromptEnd, TalkStatus
     from typing import Any
-
-
-def labelled(label: str) -> _Row:
-    """ペインの名前を足した ROW。"""
-    return {**ROW, "label": label}
 
 
 class FakeHerdr(TermStub):
@@ -110,71 +106,43 @@ class StartInFront(unittest.TestCase):
         self.assertIsNotNone(launch.bring_back(PaneId("w:p1"), "claude-x --resume s", h))
 
 
-class StartBackground(unittest.TestCase):
-    """部署（入口の --task）の起動方法: ペインに名前を付け、裏の会話（--bg）を名前と設定と最初の文を付けて打ち込み、シェルが戻るのを待つ。"""
+class StartPorts(BarePorts):
+    """作業場のシェルで走らせた 1 行を控え、決めた答えを返す口。"""
 
-    def test_names_the_pane_then_types_the_background_start_and_waits_for_the_shell(self) -> None:
-        h = FakeHerdr(shell=[True, False, True])
-        got = launch.start_background(labelled("直し p2"), PaneId("w:p1"), launch.Talk("直し 'a'", "/s/set.json", "タスク「x」"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "sent")
-        self.assertEqual([c for c in h.calls if c[0] in ("rename_pane", "run")],
-                         [("rename_pane", "w:p1", "直し p2"),
-                          ("run", "w:p1", "claude-x --bg --name '直し '\"'\"'a'\"'\"'' --settings /s/set.json 'タスク「x」'")])
+    def __init__(self, ok: bool = True, said: str = "Starting background service…\nbackgrounded · 7c5dcf5d · 直し\n  claude agents             list sessions") -> None:
+        super().__init__()
+        self.lines: list[tuple[str, str]] = []
+        self.answer = ok, said
+
+    def run_account(self, line: str, cwd: str) -> tuple[bool, str]:
+        self.lines.append((cwd, line))
+        return self.answer
+
+
+class StartBackground(unittest.TestCase):
+    """部署（入口の --task）の起動方法: 裏の会話（--bg）を、名前と設定と最初の文を付けて作業場のシェルで起動し、claude が出した会話の id を返す。"""
+
+    def test_runs_the_background_start_in_the_place_and_returns_the_id_claude_printed(self) -> None:
+        ports = StartPorts()
+        got = launch.start_background("claude-x", "/w", launch.Talk("直し 'a'", "/s/set.json", "タスク「x」"), ports, launch.Shell(posix=True))
+        self.assertEqual(got, "7c5dcf5d")
+        self.assertEqual(ports.lines, [("/w", "claude-x --bg --name '直し '\"'\"'a'\"'\"'' --settings /s/set.json 'タスク「x」'")])
 
     def test_without_a_posix_shell_words_are_double_quoted(self) -> None:
-        h = FakeHerdr()
-        launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "C:\\s\\set.json", "タスク"), h, launch.Shell(posix=False, pause=lambda: None))
-        self.assertEqual([c for c in h.calls if c[0] == "run"],
-                         [("run", "w:p1", 'claude-x --bg --name "直し" --settings "C:\\s\\set.json" "タスク"')])
+        ports = StartPorts()
+        launch.start_background("claude-x", "/w", launch.Talk("直し", "C:\\s\\set.json", "タスク"), ports, launch.Shell(posix=False))
+        self.assertEqual(ports.lines, [("/w", 'claude-x --bg --name "直し" --settings "C:\\s\\set.json" "タスク"')])
 
-    def test_a_confirmation_screen_is_blocked_not_a_hang(self) -> None:
-        h = FakeHerdr(shell=[True, False], agent={"agent": "claude", "agent_status": "blocked"})
-        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "blocked")
+    def test_a_start_that_fails_or_prints_no_id_is_refused_with_what_was_said(self) -> None:
+        for ok, said in ((False, "Workspace not trusted."), (True, "warning: nothing started"), (False, "backgrounded · 7c5dcf5d · x")):
+            with self.subTest(ok=ok, said=said):
+                got = launch.start_background("claude-x", "/w", launch.Talk("直し", "/s", "タスク"), StartPorts(ok, said), launch.Shell(posix=True))
+                self.assertIsInstance(got, Refused)
+                self.assertIn(said, given(got if isinstance(got, Refused) else None).why)
 
-    def test_a_pane_name_that_cannot_be_set_does_not_stop_the_start(self) -> None:
-        h = FakeHerdr(rename_error="pane_not_found")
-        got = launch.start_background(labelled("x"), PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "sent")
-        self.assertIn("ペインに名前を付けられなかった", given(got["detail"]))
-
-    def test_busy_pane_is_neither_named_nor_typed_into(self) -> None:
-        h = FakeHerdr(shell=False)
-        got = launch.start_background(labelled("x"), PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "pane_busy")
-        self.assertFalse([c for c in h.calls if c[0] in ("rename_pane", "run")])
-
-    def test_a_conversation_herdr_has_not_found_yet_is_looked_at_again(self) -> None:
-        # 打ち込んだ直後は herdr がまだ会話を見つけておらず、agent get が agent_not_found で落ちる。会話はそのまま始まるので、
-        # launch_failed にせず（持ち主の居ない会話が残る）、待って見直す
-        h = FakeHerdr(shell=[True, False, False, True])
-        answers: list[PaneAgent | real_herdr.Error] = [real_herdr.Error(["herdr", "agent", "get"], "agent_not_found"), {"agent": "claude", "agent_status": "working"}]
-
-        def agent(target: str) -> PaneAgent:
-            h.calls.append(("agent", target))
-            got = answers.pop(0) if len(answers) > 1 else answers[0]
-            if isinstance(got, Exception):
-                raise got
-            return got
-        h.agent = agent
-        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "sent")
-        self.assertEqual(len([c for c in h.calls if c[0] == "agent"]), 2)
-
-    def test_other_herdr_errors_after_typing_leave_it_to_the_list_of_talks(self) -> None:
-        # 打ち込んだ後にペインを読めなくなっても、会話は始まっていることがある。起動できなかったとは言わず、会話の一覧で確かめさせる
-        h = FakeHerdr(shell=[True, False, True])
-
-        def agent(target: str) -> PaneAgent:
-            raise real_herdr.Error(["herdr", "agent", "get"], "pane_not_found")
-        h.agent = agent
-        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), h, launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "sent")
-        self.assertIn("pane_not_found", given(got["detail"]))
-
-    def test_herdr_error_is_launch_failed(self) -> None:
-        got = launch.start_background(ROW, PaneId("w:p1"), launch.Talk("直し", "/s", "タスク"), FakeHerdr(run_error="pane_not_found"), launch.Shell(posix=True, pause=lambda: None))
-        self.assertEqual(got["status"], "launch_failed")
+    def test_a_pane_name_that_cannot_be_set_is_told(self) -> None:
+        self.assertIsNone(launch.name_pane(PaneId("w:p1"), "直し p2", FakeHerdr()))
+        self.assertIn("pane_not_found", given(launch.name_pane(PaneId("w:p1"), "x", FakeHerdr(rename_error="pane_not_found"))))
 
     def test_attach_types_the_account_command_with_the_id(self) -> None:
         h = FakeHerdr()

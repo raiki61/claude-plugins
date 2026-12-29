@@ -21,6 +21,7 @@ import dispatch
 import gitx
 import herdr as real_herdr
 import wiring
+from kit import filex
 from nodes import clean
 from porttypes import Session
 from . import scratch
@@ -97,7 +98,6 @@ class FakeHerdr(WorktreeHerdr):
         self.exited: set[str] = set()    # /exit を受けて会話が終わったペイン
         self.front: dict[str, list[str]] = {}    # ペイン → 前で動いているコマンドの並び（foreground）。無ければ、会話が居ればその会話、居なければシェル
         self.front_pid: dict[str, int] = {}   # ペイン → 前で動いている処理の番号（front_processes）。無ければ None
-        self.attached: set[str] = set()  # `<コマンド> attach <id>` で裏の会話の画面を開いたペイン（Ctrl+Z でシェルに戻る）
 
     def run(self, pane: str, command: str) -> None:
         self.writes.append(("run", pane, command))
@@ -107,7 +107,6 @@ class FakeHerdr(WorktreeHerdr):
         if len(words) == 3 and words[1] == "attach":   # 裏の会話の画面が窓の前に出る（launch.attach）
             self.talking.add(pane)
             self.front[pane] = words
-            self.attached.add(pane)
 
     def shell_in_front(self, pane: str) -> bool:
         return pane not in self.talking and pane not in self.busy
@@ -140,10 +139,13 @@ class FakeHerdr(WorktreeHerdr):
 
     def send_keys(self, pane: str, *keys: str) -> None:
         self.writes.append(("send_keys", pane, *keys))
-        if "ctrl+z" in keys and pane in self.attached:   # attach の画面を閉じるとシェルが戻る（会話は裏で続く）
-            self.attached.discard(pane)
-            self.talking.discard(pane)
-            self.front.pop(pane, None)
+
+    def end_attach(self, job: str) -> None:
+        """裏の会話 job が止まるか起動し直され、それを開いた attach の画面が終わる（窓はシェルに戻る）。"""
+        for pane, front in list(self.front.items()):
+            if " ".join(front).endswith(f" attach {job}"):
+                self.front.pop(pane)
+                self.talking.discard(pane)
 
     def read(self, pane: str, lines: int, *, ansi: bool = False) -> str:
         return self.screen
@@ -258,7 +260,24 @@ class FakePorts(wiring.Ports):
 
     def stop_session(self, config_dir: str | None, job: str) -> tuple[bool, str]:
         self.stopped = [*self.stopped, job]
+        self.term.end_attach(job)
         return True, ""
+
+    def run_account(self, line: str, cwd: str) -> tuple[bool, str]:
+        """作業場のシェルで走らせた 1 行。その作業場のペインの run として書き残す（打ち込んだ物と同じ並びで見る）。会話の起動なら、claude が出す
+        会話の id の行を返す（background の id と同じ数え方。--resume は元の id のまま続く）。"""
+        pane = next((p["pane_id"] for p in self.term.panes() if filex.same(p["cwd"] or "", cwd)), "")
+        try:
+            self.term.run(pane, line)
+        except real_herdr.Error as e:
+            return False, str(e)
+        words = line.split()
+        if words[1] == "respawn":
+            self.term.end_attach(words[2])
+            return True, f"restarted {words[2]}"
+        started = sum(1 for w in self.term.writes if w[0] == "run" and BG_START.match(w[2]))
+        job = words[words.index("--resume") + 1][:8] if "--resume" in words else f"bg{started - 1}"
+        return True, f"backgrounded · {job} · x\n  claude attach {job}    open in this terminal"
 
     shells: StoppedShells | None = {"stopped": 0, "left": []}   # 止めた会話が残した裏の Bash を止めた結果（stop_shells。読めなければ None）
 

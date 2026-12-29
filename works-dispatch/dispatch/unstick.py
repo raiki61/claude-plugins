@@ -21,7 +21,7 @@ from nodes import deliver, launch, wake
 from ports import chat, term
 
 if typing.TYPE_CHECKING:
-    from taskcore.ids import JobId, PaneId
+    from taskcore.ids import PaneId
     from companytypes import Department
     from stucktypes import DeptForm, DeptLook, DeptSeen, DeptState, SeatForm
     from wiring import Ports
@@ -187,7 +187,7 @@ def wake_stuck(dept: Department, where: str, spot: wakequeue.Spot, talks: convos
       本社の窓口の席の会話がもう居なければ、受けたままのタスクが無くても同じく動かさず、vacant_desk の言葉を返す。
     - 窓に会話が居なければ（live_window）、attach で戻す（revive。戻った会話の始まりの待ち受けが渡す）。
     - 待ち受けが渡さない訳がすぐ替わる物（PASSING）なら動かさない（待ち受けが 5 秒ごとに試し直して自分で抜ける）。
-    - ほかは、裏の会話を止めて attach で起動し直す（restart_quiet。戻った会話の始まりに今の版の待ち受けが張られて渡す）。会話が動いている・
+    - ほかは、裏の会話を起動し直して attach で開く（restart_quiet。戻った会話の始まりに今の版の待ち受けが張られて渡す）。会話が動いている・
       入力フィールドに人の打ちかけの字が在る・裏の処理を残しているときは起動し直さず、その訳を返す。
     以前は窓にプラグインの読み直し（/reload-plugins）と 1 行（ターンを 1 つ回す知らせ）を打っていた（2026-10-19 の 06:04 に割り振りへ打った
     1 行は、前の版の待ち受けが同じ訳でまた止めたので、読み直しを足した）。起動し直すと会話は今の版のプラグインを読み込むので、読み直しは
@@ -225,27 +225,15 @@ def wake_stuck(dept: Department, where: str, spot: wakequeue.Spot, talks: convos
     return [f"{head}。{said}"]
 
 
-# 裏の会話を止めてから attach で戻すまでに、会話の一覧で止まったのを見る回数（1 回ごとに pause）
-STOP_LOOKS = 20
-
-
-def _not_to_shell(pane: PaneId, ports: Ports) -> str | None:
-    """部署の窓の attach の画面をシェルに戻す。戻せなければ、起動し直さない訳。"""
-    said = f"部署の窓 {pane} をシェルに戻せないので起動し直さなかった"
-    try:
-        return None if launch.to_shell(pane, ports.term, ports.pause) else said
-    except term.Error as e:
-        return f"{said}（{e}）"
-
-
 def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.Talks) -> tuple[str, PaneId | None]:
     """窓に会話が居るのに待ち受けが居ない（か前の版の待ち受けが渡さずに待つ）部署の裏の会話（claude --bg）を、窓に字を打たずに
-    起動し直す: 窓の attach の画面をシェルに戻し（launch.to_shell）、claude stop で止め、attach で戻す（revive）。戻った会話の始まり
-    （SessionStart）に今の版の待ち受けが張られ、ログの知らせと順番待ちを渡す。会話の記録は残り、続きから再開する。(言葉, 戻った窓か None)。
+    起動し直す: 公式の `claude respawn <id>` で起動し直し（会話の記録・名前・設定・model・effort は残る。会話を開いた attach の画面は終わり、
+    窓はシェルに戻る）、attach で窓に出す（revive）。戻った会話の始まり（SessionStart）に今の版の待ち受けが張られ、ログの知らせと順番待ちを
+    渡す。(言葉, 戻った窓か None)。
     以前は窓にプラグインの読み直し（/reload-plugins）と 1 行を打ってターンを回していたが、窓に直に打つと人の打ちかけや会話の
     状態とぶつかるので、打たずに裏で起動し直す（持ち主 2026-11-01「herdrが逆に直でうたれるとまずい。裏で送ってほしい」。タスク番号 9dccfe）。
     起動し直さない（訳を返す）のは、本社の窓口（手前の会話で attach で戻せない）・会話が動いているか確かめの画面で止まっている・
-    入力フィールドに人の打ちかけの字が在る（attach の画面を閉じると消える）・前のターンが裏の処理を残した（止めると消える。処理が
+    入力フィールドに人の打ちかけの字が在る（起動し直すと消える）・前のターンが裏の処理を残した（止めると消える。処理が
     終われば知らせでターンが回り、ターンの終わりに待ち受けが張られる）とき。"""
     a, ports = dept["attrs"], talks.ports
     if dept.get("head_office"):
@@ -260,26 +248,15 @@ def restart_quiet(dept: Department, spot: wakequeue.Spot | None, talks: convos.T
     kept_as = _quiet_refusal(dept, spot, talks, pane)
     if kept_as:
         return kept_as, None
-    why = _not_to_shell(pane, ports)
-    # 窓の状態を見てから attach の画面を外すまでの間にターンが始まっていないかを、会話の一覧（busy・waiting）で見直す
-    if not why and convos.busy_check(dept, talks.accounts, ports)():
-        why = "窓を外す間に部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
-    if why:
-        return _put_back(dept, talks, why)
-    return _stop_and_revive(dept, job, talks)
-
-
-def _stop_and_revive(dept: Department, job: JobId, talks: convos.Talks) -> tuple[str, PaneId | None]:
-    """部署の裏の会話 job を claude stop で止めて attach で戻す。restart_quiet が返す (言葉, 戻った窓か None)。"""
-    acc, ports = convos.account_of(dept, talks.accounts), talks.ports
-    ok, said = ports.stop_session(acc.config_dir if acc else None, job)
+    acc = convos.account_of(dept, talks.accounts)
+    ok, said = ports.run_account(chat.respawn_command(acc.command if acc else None, job), dept["path"])
     if not ok:
-        return _put_back(dept, talks, f"部署の会話 {job} を止められなかった（{said}）")
-    seen = "" if _wait_stopped(dept, acc, ports) else "（会話の一覧で止まったのを見られないまま attach で戻した）"
+        return f"部署の会話 {job} を起動し直せなかった（{' '.join(said.split())[-300:]}）", None
+    launch.shell_back(pane, ports.term, ports.pause)   # 戻らなければ、次の revive が訳を返す
     back, why = convos.revive(dept, talks)
     if not back:
-        return f"部署の会話 {job} を止めたが、戻せなかった（{why}）{seen}", None
-    return (f"窓に字を打たずに、部署の裏の会話 {job} を止めて attach で起動し直した（戻った会話の始まりに今の版の待ち受けが張られ、渡す）{seen}"), back
+        return f"部署の会話 {job} を裏で起動し直したが、窓に開けなかった（{why}）", None
+    return f"窓に字を打たずに、部署の裏の会話 {job} を起動し直して attach で開いた（会話の始まりに今の版の待ち受けが張られ、渡す）", back
 
 
 def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, talks: convos.Talks, pane: PaneId) -> str | None:
@@ -295,30 +272,12 @@ def _quiet_refusal(dept: Department, spot: wakequeue.Spot | None, talks: convos.
         return f"部署の会話が{'確かめの画面で人の答えを待っている' if status == 'blocked' else '動いている'}ので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
     if typed is None or (typed and not wakenames.own_typed(typed, a)):
         return (f"窓 {pane} の" + ("入力フィールドが見えない" if typed is None else "入力フィールドに人の打ちかけの字が在る")
-                + f"ので起動し直さなかった（attach の画面を閉じると消える。字を送るか消してから --nudge {name}）")
+                + f"ので起動し直さなかった（起動し直すと消える。字を送るか消してから --nudge {name}）")
     kept: WaitNote = wakestate.waiting_of(spot.inbox, spot.place) if spot else {}
     # 控えは、その場所の会話が裏の処理を残さずにターンを終えると消える。在れば、/clear で会話の id が替わっていても今の会話の物と見る
     if kept.get("tasks"):
         return ("部署の会話は前のターンで裏の処理を残している（止めると消える）ので起動し直さなかった。処理が終われば知らせでターンが回り、"
                 "ターンの終わりに待ち受けが張られる")
+    if convos.busy_check(dept, talks.accounts, talks.ports)():   # 窓の状態は画面の字からの見立てなので、会話の一覧でも見る
+        return "部署の会話のターンが始まったので起動し直さなかった（ターンの終わりに待ち受けが張られる）"
     return None
-
-
-def _put_back(dept: Department, talks: convos.Talks, said: str) -> tuple[str, None]:
-    """窓を attach の画面から外した後で止めずに終える時は、窓を attach で戻す（会話もシェルも前に居ない窓を残さない）。(言葉, None)。"""
-    back, why = convos.revive(dept, talks)
-    return f"{said}。" + ("窓は attach で戻した" if back else why), None
-
-
-def _wait_stopped(dept: Department, acc: config.Account | None, ports: Ports) -> bool:
-    """止めた会話が会話の一覧で止まるのを待つ。止まったのを見られたか。"""
-    for _ in range(STOP_LOOKS):
-        try:
-            items = ports.list_sessions(acc.config_dir if acc else None)
-        except chat.Error:
-            return False
-        talk = convos.dept_talk(dept, items)
-        if not talk or chat.finished(talk):
-            return True
-        ports.pause()
-    return False

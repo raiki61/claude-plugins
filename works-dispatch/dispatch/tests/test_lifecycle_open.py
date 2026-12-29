@@ -91,8 +91,8 @@ class LifecycleOpen(LifecycleWorld):
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
         w = ports.term.writes
-        self.assertEqual(w[0], ("send_keys", old["pane_id"], "ctrl+z"))   # 窓の attach を閉じてから、前の会話を claude stop で止める
-        self.assertEqual(ports.stopped, ["s-pr1"])
+        self.assertEqual(ports.stopped, ["s-pr1"])   # 前の会話を claude stop で止める
+        self.assertEqual(w[0], ("close_workspace", old["workspace_id"]))
         self.assertIn(f"{CATCHUP} 1", [x[2] for x in w if x[0] == "prompt"])
         self.assertNotIn(report.SKIPPED, out)
         self.assertFalse(self.sent_record(path)["listed"])   # 名指しで立て直した会話には、一覧の回の印を付けない
@@ -264,10 +264,10 @@ class LifecycleOpen(LifecycleWorld):
         self.assertEqual(rc, 0, out)
         self.assertTrue(line(out, 1).endswith("refreshed"), out)
         w = ports.term.writes
-        # 前の部署の会話は --move と同じ手で止める（attach の窓を Ctrl+Z で閉じ、claude stop）。/exit は打たない
-        self.assertEqual(w[:2], [("send_keys", old["pane_id"], "ctrl+z"), ("close_workspace", old["workspace_id"])])
+        # 前の部署の会話は --move と同じ手で止める（claude stop。attach の画面も終わる）。/exit は打たない
+        self.assertEqual(w[0], ("close_workspace", old["workspace_id"]))
         self.assertEqual(ports.stopped, ["s-pr1"])
-        self.assertEqual(w[2], ("open_worktree", path, "r/feat/1"))   # checkout は残し、同じ場所を開き直す
+        self.assertEqual(w[1], ("open_worktree", path, "r/feat/1"))   # checkout は残し、同じ場所を開き直す
         new = ports.term.panes()[0]["pane_id"]
         self.assertNotEqual(new, old["pane_id"])
         self.assertEqual(bg_starts(ports), [(new, "#1")])
@@ -356,12 +356,13 @@ class LifecycleOpen(LifecycleWorld):
         self.assertEqual((ports.term.writes, ports.stopped), ([], ()))
         self.assertEqual(self.g.worktree_attrs(path)["session"], "s-pr1")
 
-    def test_refresh_keeps_the_conversation_when_the_attach_window_does_not_return_to_the_shell(self) -> None:
-        # 窓の attach の画面が Ctrl+Z と Esc でもシェルに戻らなければ、前の会話を止めず、作業場も閉じない（新しい会話を重ねない）
+    def test_refresh_keeps_the_conversation_when_something_else_is_in_front_of_its_window(self) -> None:
+        # 窓の前で attach の画面でない物（エディタなど）が動いていれば、前の会話を止めず、作業場も閉じない（新しい会話を重ねない）
         path = self.place(1)
         ports = FakePorts([pr(1)], git=self.g)
         old = self.pr_department(ports, path, 1)
-        ports.term.attached.discard(old["pane_id"])
+        ports.term.front[old["pane_id"]] = ["vim", "a.txt"]
+        ports.term.agent = lambda target: {"agent": None, "agent_status": None}
         ports.acts = {1: acted(500.0)}
         rc, out = run_main(self.cfg, ports)
         self.assertTrue(line(out, 1).endswith("close_failed"), out)

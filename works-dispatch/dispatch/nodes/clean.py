@@ -157,7 +157,8 @@ def candidates(places: Iterable[Place], pr_for_branch: Callable[[str], BranchPr 
 def release(source: str, path: str, h: Term = term) -> Released:
     """その場所の worktree の作業場（herdr がその場所に返す open_workspace_id）を閉じる（checkout は残す）。
     送り直す前に古い作業場を畳むのに使う。{status, workspace, detail}。status は closed・none（開いていない）・close_failed。
-    閉じる前に、その作業場の全部のペインの前がシェルかを確かめ、シェルでない物（会話・エディタ・dev server）が居れば閉じない。
+    閉じる前に、その作業場の全部のペインの前が、シェルか、裏の会話を開いた attach の画面（閉じても会話は裏で続く）かを確かめ、ほかの物（手前の会話・
+    エディタ・dev server）が居れば閉じない。
     同じフォルダに cd しただけのほかの作業場には触らない（そのペインを探して閉じると、持ち主の別の作業場ごと閉じてしまう）。"""
     out: Released = {"status": "close_failed", "workspace": None, "detail": None}
     try:
@@ -167,7 +168,8 @@ def release(source: str, path: str, h: Term = term) -> Released:
             out["status"] = "none"
             return out
         out["workspace"] = ws
-        busy = [p["pane_id"] for p in h.panes() if p.get("workspace_id") == ws and not h.shell_in_front(p["pane_id"])]
+        busy = [p["pane_id"] for p in h.panes() if p.get("workspace_id") == ws and not h.shell_in_front(p["pane_id"])
+                and not chat.attach_view(h.foreground(p["pane_id"]))]
         if busy:
             out["detail"] = f"作業場 {ws} のペイン {', '.join(busy)} の前でシェルでない物が動いている（閉じない）"
             return out

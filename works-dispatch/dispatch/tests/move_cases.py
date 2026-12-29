@@ -56,7 +56,7 @@ class MoveWorld(FlowWorld):
         h.front[self.window] = ["claude-a1", "attach", "d"]
         real_keys = h.send_keys
 
-        def keys(pane: str, *k: str) -> None:   # 2.1.302: Ctrl+Z は会話の一覧の画面を出し、Esc でシェルに戻る
+        def keys(pane: str, *k: str) -> None:   # 起動の確認の画面は、Esc でシェルに戻る
             real_keys(pane, *k)
             if k == ("escape",):
                 h.talking.discard(pane)
@@ -66,6 +66,7 @@ class MoveWorld(FlowWorld):
     def stop_talk(self, config_dir: str | None, job: str) -> tuple[bool, str]:
         """会話を止める口の偽物。止めた (設定のフォルダの名前, 会話) を stopped に残す。"""
         self.stopped.append((os.path.basename(config_dir or ""), job))
+        self.ports.term.end_attach(job)
         return True, ""
 
     def fake_task(self, rc: int = 0) -> tuple[list[Started], StartDept]:
