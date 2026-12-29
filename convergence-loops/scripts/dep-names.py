@@ -11,23 +11,22 @@ convergence-loops ごと無効になる（https://code.claude.com/docs/en/plugin
 resolves against tags」）うえ、同じ版の中の名前の変更は止められない。
 
 使い方:
-    python3 dep-names.py --toolkit <pr-review-toolkit の置き場> [調べる置き場 ...]
+    python3 dep-names.py --toolkit <pr-review-toolkit の置き場>
 
 `--toolkit` は相手のプラグインのルート（`agents/`・`commands/`・`skills/` を持つフォルダ）。ローカルに入っていれば
 `~/.claude/plugins/cache/claude-plugins-official/pr-review-toolkit/<版>/`（`CLAUDE_CONFIG_DIR` を設定しているなら
 その下の `plugins/cache/...`）、無ければ
 https://github.com/anthropics/claude-plugins-official の `plugins/pr-review-toolkit/` を clone した物を渡す。
-調べる置き場を省くと、このプラグインのルートを調べる。CHANGELOG.md は過去の記録なので、在れば除く。
+名前を拾うのは、このプラグインのルートの中の全部。CHANGELOG.md は過去の記録なので、在れば除く。
 
 終わりの値: 0 = 全部在る ／ 1 = 無い名前が在る ／ 2 = 照合できなかった（相手の置き場に何も無い・呼んでいる名前が
-1 件も見つからない・名指したファイルが読む対象の外・ファイルが読めない）。
+1 件も見つからない・ファイルが読めない）。
 試験は走らせない数秒の照合で、ネットワークも使わない。
 """
 import argparse
 import pathlib
 import re
 import sys
-from collections.abc import Iterable, Sequence
 
 # 検証器と同じく、自分の在り処から明示でパスに足して、隣の下回りを読む。
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -72,27 +71,15 @@ def provided(toolkit: pathlib.Path) -> set[str]:
     return names
 
 
-def skipped(f: pathlib.Path) -> bool:
-    return f.name in SKIP_NAMES or f.suffix not in TEXT_SUFFIXES or ".git" in f.parts
-
-
-def files_to_read(base: pathlib.Path) -> list[pathlib.Path]:
-    """調べる置き場 1 つの中の、読む対象のファイル。ファイルを名指したのに対象の外なら InputError"""
-    if not base.is_file():
-        return sorted(p for p in base.rglob("*") if p.is_file() and not skipped(p))
-    if skipped(base):
-        raise InputError(f"{base}: 読む対象の外（拡張子 {', '.join(sorted(TEXT_SUFFIXES))} の物だけを読み、CHANGELOG.md は読まない）")
-    return [base]
-
-
-def referenced(paths: Iterable[pathlib.Path]) -> dict[str, list[str]]:
-    """調べる置き場の中の `pr-review-toolkit:<名前>` を {名前: [ファイル:行]} で集める"""
+def referenced() -> dict[str, list[str]]:
+    """このプラグインの中の `pr-review-toolkit:<名前>` を {名前: [ファイル:行]} で集める"""
     refs: dict[str, list[str]] = {}
-    for base in paths:
-        for f in files_to_read(base):
-            for n, line in enumerate(read_lines(f), 1):
-                for m in REF.finditer(line):
-                    refs.setdefault(m.group(1), []).append(f"{f}:{n}")
+    for f in sorted(ROOT.rglob("*")):
+        if f.name in SKIP_NAMES or f.suffix not in TEXT_SUFFIXES or ".git" in f.parts or not f.is_file():
+            continue
+        for n, line in enumerate(read_lines(f), 1):
+            for m in REF.finditer(line):
+                refs.setdefault(m.group(1), []).append(f"{f}:{n}")
     return refs
 
 
@@ -101,26 +88,21 @@ def main() -> int:
     utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--toolkit", required=True, type=pathlib.Path, help="pr-review-toolkit のプラグインのルート")
-    ap.add_argument("paths", nargs="*", type=pathlib.Path, help="調べる置き場（省くとこのプラグインのルート）")
-    a = ap.parse_args()
     try:
-        return compare(a.toolkit, a.paths or [ROOT])
+        return compare(ap.parse_args().toolkit)
     except InputError as e:
         print(e, file=sys.stderr)
         return 2
 
 
-def compare(toolkit: pathlib.Path, paths: Sequence[pathlib.Path]) -> int:
-    """相手が出す名前と、調べる置き場で呼んでいる名前を照合して、終わりの値（0 か 1）を返す。照合できなければ InputError"""
+def compare(toolkit: pathlib.Path) -> int:
+    """相手が出す名前と、このプラグインが呼んでいる名前を照合して、終わりの値（0 か 1）を返す。照合できなければ InputError"""
     have = provided(toolkit)
     if not have:
         raise InputError(f"{toolkit}: agents/・commands/・skills/ に何も無い（{PLUGIN} のルートを渡したか確かめる）")
-    missing = [p for p in paths if not p.exists()]
-    if missing:
-        raise InputError(f"調べる置き場が無い: {', '.join(map(str, missing))}")
-    refs = referenced(paths)
+    refs = referenced()
     if not refs:
-        raise InputError(f"{PLUGIN}:<名前> の形が 1 件も見つからない（調べた置き場: {', '.join(map(str, paths))}）。照合していないので 0 にしない")
+        raise InputError(f"{PLUGIN}:<名前> の形が 1 件も見つからない（調べた置き場: {ROOT}）。照合していないので 0 にしない")
     gone = {k: v for k, v in sorted(refs.items()) if k not in have}
     for name, where in gone.items():
         print(f"{PLUGIN}:{name} が相手に無い（呼んでいる所: {', '.join(where)}）")

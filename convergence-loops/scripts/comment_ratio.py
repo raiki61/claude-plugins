@@ -2,7 +2,7 @@
 """comment-ratio.sh の中身: 差分の追加行に占める注釈（コメント・docstring）の行数と比率を数える。
 
 引数・出力・終了の値の契約は comment-ratio.sh の頭が正本。comment-ratio.sh が run-python.sh を通して
-`comment_ratio.py <BASE の SHA> <比較先の ref か空>` の形で起動する。手順書から直に打たない。
+`comment_ratio.py <BASE の SHA>` の形で起動する。手順書から直に打たない。
 以前は comment-ratio.sh の中のヒアドキュメントに埋め込んでいた（2026-12-08 に分けた。理由は docs/structure.md）。
 """
 import dataclasses
@@ -21,7 +21,6 @@ from cli_base import InputError, git_text, utf8_output  # noqa: E402
 utf8_output()
 
 Base = typing.NewType("Base", str)   # 差分の始まりの SHA
-Ref = typing.NewType("Ref", str)   # 比較先の ref
 RepoPath = typing.NewType("RepoPath", str)   # git が出す、リポジトリの中のパス
 
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
@@ -31,10 +30,10 @@ EXTS = (".py", ".ts", ".tsx", ".js", ".jsx", ".go", ".rs", ".java", ".kt",
         ".cs", ".cpp", ".cc", ".c", ".h", ".hpp", ".swift", ".scala", ".php")
 
 
-def _added_lines(points: list[str], path: RepoPath) -> set[int]:
+def _added_lines(base: Base, path: RepoPath) -> set[int]:
     """差分で追加された行の、変更後ファイルにおける行番号。"""
     nums: set[int] = set()
-    for line in git_text("diff", "-U0", *points, "--", path).splitlines():
+    for line in git_text("diff", "-U0", base, "--", path).splitlines():
         m = HUNK.match(line)
         if m:
             start, count = int(m.group(1)), int(m.group(2) or 1)
@@ -42,12 +41,10 @@ def _added_lines(points: list[str], path: RepoPath) -> set[int]:
     return nums
 
 
-def _post_image(ref: Ref | None, path: RepoPath) -> str:
+def _post_image(path: RepoPath) -> str:
     """変更後のファイル全文。tokenize は構文的に完全なソースを要求するので、差分の
     断片でなくこちらを読む（断片を読ませると、多行文字列の閉じ引用符を docstring の
     開始と取り違えて以降を数え続ける）。"""
-    if ref:
-        return git_text("show", f"{ref}:{path}")
     # 非 UTF-8 のソース（Shift_JIS で保存された .java 等）でも読み切る。数えるのは行なので、
     # 化けた文字は行の数え方を変えない。**`surrogateescape` は使わない**——復号できても
     # 後段で encode し直すときに落ち、測れないのと同じになる。
@@ -136,17 +133,16 @@ class Measurement:
         return out
 
 
-def measure(base: Base, ref: Ref | None) -> Measurement:
-    """BASE と比較先（ref が None なら作業ツリー）の差分の追加行と、そのうちの注釈の行を数える。計測漏れと区別できない 0 は InputError"""
-    points: list[str] = [base, ref] if ref else [base]   # git diff に渡す比べる点
-    # 差分に載っていない未追跡のファイル（ref 間の比較は作業ツリーを見ないので対象外）。止めるのは下の 1 条件だけで、ほかは列挙で見せる
-    unmeasured = [] if ref else _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
+def measure(base: Base) -> Measurement:
+    """BASE と作業ツリーの差分の追加行と、そのうちの注釈の行を数える。計測漏れと区別できない 0 は InputError"""
+    # 差分に載っていない未追跡のファイル。止めるのは下の 1 条件だけで、ほかは列挙で見せる
+    unmeasured = _target_paths(git_text("ls-files", "--others", "--exclude-standard", "-z"))
     total = annotated = 0
-    for path in _target_paths(git_text("diff", "--name-only", "-z", *points)):
-        added = _added_lines(points, path)
+    for path in _target_paths(git_text("diff", "--name-only", "-z", base)):
+        added = _added_lines(base, path)
         if not added:
             continue
-        src = _post_image(ref, path)
+        src = _post_image(path)
         notes = _python_annotation_lines(src, path) if path.endswith(".py") else _c_style_annotation_lines(src)
         total += len(added)
         annotated += len(added & notes)
@@ -159,9 +155,9 @@ def measure(base: Base, ref: Ref | None) -> Measurement:
     return Measurement(total, annotated, unmeasured)
 
 
-def main(base: Base, ref: Ref | None) -> None:
+def main(base: Base) -> None:
     try:
-        m = measure(base, ref)
+        m = measure(base)
     except InputError as e:
         fail(e)
     if m.added == 0:
@@ -184,10 +180,9 @@ def fail(msg: object) -> typing.NoReturn:
 
 
 if __name__ == "__main__":
-    base, target = Base(sys.argv[1]), Ref(sys.argv[2]) if sys.argv[2] else None
     # **終了コードの契約を担保するのはここ 1 箇所**（`record_common.run` と同じ構造。理由は
     # comment-ratio.sh の頭の終了コードのセクション）。
     try:
-        main(base, target)
+        main(Base(sys.argv[1]))
     except Exception as e:
         fail(f"想定外の例外（{type(e).__name__}）: {e}")

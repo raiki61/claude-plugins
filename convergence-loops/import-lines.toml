@@ -31,7 +31,8 @@ name = "別プラグインのエージェントの名前の照合"
 run = ["scripts/dep-names.py", "--help"]
 modules = 1
 
+# 測りは作業ツリーを見るので、起動した時の変更や未追跡のファイルで結果が変わる。数えるのは起動で読む所までにする
 [[entry]]
-name = "注釈の比率の測り（変更の無い 2 点）"
-run = ["scripts/comment_ratio.py", "HEAD", "HEAD"]
+name = "注釈の比率の測り（起動で読む所まで）"
+run = ["-c", "import runpy; runpy.run_path('scripts/comment_ratio.py')"]
 modules = 1

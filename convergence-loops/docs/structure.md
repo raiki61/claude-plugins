@@ -79,7 +79,7 @@ cli_base.py                      → （なし）
 6. `NotRequired` のフィールドのうち、状態・判定が要求する物（`reason`・`from_round`・`resolution` など）の形は、要求するときだけ確かめる（どの値で要るかは表が正本）。`validate` より後ろは、状態を見てから読む。`options`・`depends`・`origin`・`scalars`・`weight`・`parent` は、在ればいつも確かめる。`materials`・`reviews`・`gates` に表に無い名前が在っても落とさず、中身も確かめないので、名前は表から引く
 7. フィールドを足すときは、`record_types.py` の型と、それを確かめる検査を同じ commit で足す
 8. 語を鍵にする表（`STATUS` など）の代入には、`dict[<語の型>, <行の型>]` の注記を書く。`table_rows` は注記から語の型を知るので、書かないと語の打ち間違いが止まらない。行は `lambda` の中で、列の名前を付けて作る（訳は `table_rows` の docstring）
-9. 取り違えると黙って別の物を指す識別子とパスは、`typing.NewType` で字と分ける（`UnitKey`・`ClaimId`・`ClusterKey`・`RecordPath`・`RecordDir`、`comment_ratio.py` の `Base`・`Ref`・`RepoPath`）。字から作るのは、その字が何を名指すかが決まる所（`validate` の検査、入口、問いの種類の域が unit と分かった所）だけ。型が言うのは何の名前かだけで、名指す物が在るとは言わない（在るかは検査が別に見る）。診断の文に埋めるだけの字（`where`・`what`・`why`）には付けない
+9. 取り違えると黙って別の物を指す識別子とパスは、`typing.NewType` で字と分ける（`UnitKey`・`ClaimId`・`ClusterKey`・`RecordPath`・`RecordDir`、`comment_ratio.py` の `Base`・`RepoPath`）。字から作るのは、その字が何を名指すかが決まる所（`validate` の検査、入口、問いの種類の域が unit と分かった所）だけ。型が言うのは何の名前かだけで、名指す物が在るとは言わない（在るかは検査が別に見る）。診断の文に埋めるだけの字（`where`・`what`・`why`）には付けない
 10. 値が在るか無いかで意味の変わる結果は、`(値 か None, 訳 か None)` の組で返さず、在るときの値と None に分ける。記録の中の「済んだ・該当しない」も、`status` で分かれる 2 つの型（`Sampled`・`NotSampled`）にする
 
 ## 起動で読む物
@@ -166,3 +166,10 @@ cli_base.py                      → （なし）
 - `review-record.py` と `comment-ratio.sh` の `--json`（プログラムが読む JSON の出力）を消した。読んでいたのは 2026-12-06 に消した graphloops だけで、手順書はどちらにも付けていない
 - 一緒に、`--json` だけが使っていた物を消した: 止めて人に聞く訳のキーの型 `StopKey` と、それを `review_report.py` から入口まで返す戻り値
 - 付けないときの出力と終了の値は変えていない。`--json` を付けて打つと、どちらも 2 で終わる
+
+## 使われていない引数 2 つを消した経緯（2026-12-29、works-dispatch のタスク 01f3ae）
+
+- `comment-ratio.sh` の 2 つ目の引数（比べる相手の commit）を消した。比べるのは、いつも BASE と作業ツリー。手順書が打つのは前からこの形だけ。2 つ目を付けて打つと、使い方を出して 2 で終わる
+- `dep-names.py` の、調べる置き場の引数を消した。調べるのは、いつもこのプラグインの全部。CI も README の打ち方も、前からこの引数を渡していない。付けて打つと 2 で終わる
+- 付けないときの出力と終了の値は変えていない
+- `import-lines.toml` の測りの行は、変更の無い 2 点を比べて起動していた。作業ツリーと比べる形では、打った時の変更で結果が変わるので、起動で読む所までを数える形にした

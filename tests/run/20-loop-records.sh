@@ -295,9 +295,6 @@ expect_output 2 "計測漏れと区別できない" "追加行が無く未追跡
 expect_output 0 "未計測（未追跡・差分に載っていない）: untracked.py" \
     "数えられるなら止めずに未計測分を列挙する" \
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' '$BASE'"
-# ref 間比較は作業ツリーを見ないので、未追跡ファイルが在っても対象外（短絡が効いているか）。
-expect_output 0 "追加行なし" "ref を指定した比較では未追跡ファイルを見ない" \
-    bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' HEAD HEAD"
 rm -f "$REPO/untracked.py"
 
 # 計測不成立は必ず 2。**旧版はここが exit 1 だった**（`raise SystemExit(str)` の既定）ので、
@@ -306,7 +303,7 @@ rm -f "$REPO/untracked.py"
 expect_output 2 "usage" "引数なしは 1 と区別して落ちる（comment-ratio.sh）" \
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh'"
 expect_output 2 "usage" "引数が多すぎる場合も 1 と区別して落ちる（comment-ratio.sh）" \
-    bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' HEAD HEAD extra"
+    bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' HEAD HEAD"
 expect_output 2 "が失敗" "不正な ref は 1 と区別して落ちる" \
     bash -c "cd '$REPO' && bash '$CL/scripts/comment-ratio.sh' deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
 printf 'def f(\n' > "$REPO/broken.py"

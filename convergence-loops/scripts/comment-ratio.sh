@@ -18,8 +18,8 @@
 # 現れない（`git ls-files --others --exclude-standard` の守備範囲）。**「漏れがあれば必ず
 # 止まる」ではない**——止まるのは上の 1 条件だけで、それ以外は列挙で見せる。
 #
-# 使い方: bash comment-ratio.sh <BASE の SHA> [<比較先の ref>]
-#   比較先を省略すると作業ツリーと比べる。
+# 使い方: bash comment-ratio.sh <BASE の SHA>
+#   BASE と作業ツリーを比べる。
 #   `scalars: k=v` の行は人と手順書の writer が読む物で、プログラムに読ませない（docs/standards/machine-readable-values.md の決まり 1）。
 #
 # 終了コード: 0 測れた / 2 測れなかった。**計測不成立を 0 で返すな**——「注釈 0%」と
@@ -28,12 +28,10 @@ set -euo pipefail
 
 # `${1:?...}` は使わない——bash の既定で **exit 1** になり、下の「0 測れた / 2 測れなかった」の
 # 契約から外れる（引数が違うのは計測不成立であって、1 は契約に無い値）。
-if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "comment-ratio: usage: comment-ratio.sh <BASE-sha> [<ref>]" >&2
+if [ $# -ne 1 ]; then
+    echo "comment-ratio: usage: comment-ratio.sh <BASE-sha>" >&2
     exit 2
 fi
-BASE="$1"
-REF="${2:-}"
 
 # 数える中身は同じフォルダの comment_ratio.py（このファイルは引数を見て Python を選ぶだけ。2026-12-08 までは下に埋め込んでいた）。
 # Python は同じフォルダの run-python.sh で選ぶ（python3・python・版の付いた名前・py -3 の順に、実際に起きて 3.12 以上の物。Windows の
@@ -41,6 +39,6 @@ REF="${2:-}"
 # 測れなかった 2 に直す（見つからないまま進むと空の集計が出る）。
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 rc=0
-"$BASH" "$HERE/run-python.sh" "$HERE/comment_ratio.py" "$BASE" "$REF" || rc=$?
+"$BASH" "$HERE/run-python.sh" "$HERE/comment_ratio.py" "$1" || rc=$?
 [ "$rc" -ne 127 ] || exit 2
 exit "$rc"
