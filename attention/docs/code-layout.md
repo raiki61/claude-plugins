@@ -26,7 +26,7 @@ attention のどのファイルが何を持ち、何に依存するかと、新�
   catchup_text（文字の報告）→ catchup_threads・catchup_since・catchup_body・catchup_judge・catchup_events・people
   catchup_local（PR の無いブランチ）→ catchup_map・changemap・extcmd・localgit
   catchup_threads（指摘と CI）→ catchup_since・catchup_judge・catchup_events・catchup_fetch・catchup_code・changeframe・filelang・gitdiff
-  catchup_since（取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR・上に積む PR〔この PR の head ブランチがマージ先の PR〕・依頼先の候補〔GitHub が提案するレビュアー〕・自分〔gh にログインしている人。下の行の「私」も同じ〕が最後に触った所以降の commit と変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
+  catchup_since（次の 4 つを取る。取り込み先〔この PR のマージ先ブランチ〕とそのブランチの PR、上に積む PR〔この PR の head ブランチがマージ先の PR〕、依頼先の候補〔GitHub が提案するレビュアー〕、自分〔gh にログインしている人。下の行の「私」も同じ〕の最後の発言・レビュー・push より後の commit とそれで変わったファイル）→ catchup_judge・catchup_events・catchup_fetch・localgit
   catchup_map（変更の地図）→ catchup_fetch・changemap・changeframe・filetree・fileoutline・filelang・gitdiff
   catchup_switch（--switch。ローカルのブランチを PR の head のブランチへ切り替える）→ catchup_fetch・localgit・gitremote・extcmd・filetree     catchup_body（本文）→ catchup_fetch・ghtext
   catchup_fetch（取得）→ catchup_diff・localgit・gitremote・turn・people・ghpage・ghcli・extcmd・pagefile     catchup_judge（判定）→ catchup_events・turn・people・stance・ghtext
@@ -480,7 +480,7 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
 持ち主の決め（使われていない機能の候補 5 つを全部消してよい）で、次を消した。消す前の形は commit `b0a4ab2ad3bbc2a63783bf7a365fd3795279b756` で読める。このセクションより上の「分けた物」の記録が名指す what-am-i-doing.py・my-turn-prep.py・`transcript`・`text_report` などは、その commit に在る。
 
 - /what-am-i-doing（いま居る会話の経緯を説明するスキル）一式: 入口 `what-am-i-doing.py`・`figure-check.py`、部品 `what_am_i_doing`・`figure_check`・`transcript` と、それだけが読んでいた写し `vendor/claude_auth`。これで `scripts/lib/vendor/` は無くなった。
-- /catchup の対象のうち、commit・commit の範囲・ブランチ名・会話の話題と、引数 `--frame`・`--limit`・`--me`・`-R`。対象は番号・URL・今のブランチだけになった。引数なしで、今のブランチに PR も番号も無く、ローカルに未コミットの変更も既定ブランチより先の commit も無いときは、commit に行かず、会話から番号を推定する（決まらなければ聞き返す）。上限で切れた変更の続きは、`--frame` の代わりに、機械がその場所に書く `git diff -W` か `gh pr diff` で見る。
+- /catchup の対象のうち、commit・commit の範囲・ブランチ名・会話の話題と、引数 `--frame`・`--limit`・`--me`・`-R`。対象は番号・URL・今のブランチだけになった。引数なしで、今のブランチに PR も番号も無く、ローカルに未コミットの変更も既定ブランチより先の commit も無いときは、commit に行かず、会話から番号を推定する（決まらなければ聞き返す）。変更の中身が行数の上限で切れたら、`catchup.py` が報告の切れた行に、続きを出すコマンド（`git diff -W` か `gh pr diff`）を書く。`--frame` の代わりに、そのコマンドを打って見る。
 - whose-turn.py の文の報告・全員分を出す `--all`・旗 `--json`。出力はいつも JSON で、対象の人の `mine`・`theirs` を一番上の鍵に置く。`Scan` は対象の人のターンとメンションだけを持ち、リアクションもその人のメンションの分だけを引く。works-dispatch の写しと、それを読む `dispatch/nodes/prs.py` も同じ commit で揃えた。
 - my-turn-prep.py の `--sync`（ローカルを PR の先頭へ進める）と部品 `my_turn_git`。/my-turn の手順 2 が、同じ確かめを git のコマンドで直に行う。
 - 残した物: `changemap`・`changeframe`・`filetree`・`stance`・`outfile` は /catchup が使う。
