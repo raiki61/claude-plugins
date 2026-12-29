@@ -184,4 +184,4 @@ def _forget_left() -> None:
             replace_text(path, "".join(p + "\n" for p in paths))
             os.utime(path, (mtime, mtime))   # 新しい時刻のままだと、再開した役が、まだ読んでいる物とみて取り戻さない
         except OSError as exc:
-            _lost("読みかけから覚えた中身の行を消せない(%s。次の終わりにまた忘れる)" % path, exc)
+            _lost("忘れた読みかけを書き直せない(%s。中身をまた忘れるか、再開した役の取り戻しが遅れる)" % path, exc)
