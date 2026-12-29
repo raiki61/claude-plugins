@@ -45,7 +45,7 @@
   "rule3": 2
  },
  "tests/changemap-suite.py": {
-  "rule3": 18
+  "rule3": 17
  },
  "tests/ci-watch-case.py": {
   "rule3": 6

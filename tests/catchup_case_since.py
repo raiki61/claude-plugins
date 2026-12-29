@@ -1,4 +1,4 @@
-"""catchup の試験の本体の部品: 前回から後の取得・飛び先・範囲・commit と、入口の配線。"""
+"""catchup の試験の本体の部品: 前回から後の取得・飛び先・変更の枠と、入口の配線。"""
 from __future__ import annotations
 
 import contextlib

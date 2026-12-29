@@ -584,10 +584,11 @@ class Json(unittest.TestCase):
     def test_json_with_materials_carries_full_texts(self) -> None:
         called = issue(number=3, comments=[(user("alice"), T1, "@bob 見て。全文")])
         p = pr(reviewThreads=conn(thread(comment(user("bob"), T1, "ここ"), comment(user("alice"), T2, "直しました"),
-                                         path="a.py", line=7)))
+                                         path="a.py", line=7),
+                                  thread(comment(user("bob"), T2, "まだ答えていない指摘"), path="b.py", line=1)))
         out = report(p, issues=[called], who="bob", args=("--materials",))
         self.assertIn("全文", out["waits"][0]["text"])
-        (t,) = out["threads"]
+        (t,) = out["threads"]   # 相手が返すターンのスレッドは入れない
         self.assertEqual((t["number"], t["path"], t["line"], t["author"]), (1, "a.py", 7, "alice"))
         self.assertIn("直しました", t["text"])
 

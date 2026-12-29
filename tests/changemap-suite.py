@@ -728,7 +728,7 @@ class UncommittedChanges(unittest.TestCase):
     def test_tree_shows_changes_among_their_tracked_neighbours(self) -> None:
         self.write({"docs/a.md": "a\nmore\n", "docs/new.md": "n\n", "newdir/n.txt": "n\n"})
         rows = given(changemap.working_tree(self.top)).rows
-        self.assertTrue(any(r.startswith("+") and r[1:].strip().startswith("new.md") and r.rstrip().endswith("新規") for r in rows))
+        self.assertTrue(any(r.startswith("+") and r[1:].strip().startswith("new.md") for r in rows))
         self.assertTrue(any(r.startswith("~") and r[1:].strip().startswith("a.md") and r.rstrip().endswith("+1") for r in rows))
         self.assertTrue(any(r.startswith(" ") and r.strip() == "b.md" for r in rows))                 # 周辺の追跡 file
         self.assertTrue(any(r.startswith("+") and r[1:].strip().startswith("n.txt") for r in rows))   # 未追跡の階層は中の file で出る

@@ -93,7 +93,7 @@ CASES = [
            "threads-since-big", "SINCE_BIG_OK"),
           ("catchup: スレッドの私が返すターンは理由・依頼・指摘の材料で同じ式——bot の発言は数えない・人の PR の他の人同士のスレッドは私のターンでない・自分の PR の新しい指摘は私のターン・待つスレッドが 2 つなら新しい返事を依頼にする",
            "thread-turn-rules", "THREAD_RULES_OK"),
-          ("catchup: git が読めなかった（timeout など）とき、範囲・既定ブランチより先・未コミットの変更で「変更なし」と断定せず、読めなかったと書く",
+          ("catchup: git が読めなかった（timeout など）とき、既定ブランチより先・未コミットの変更で「変更なし」と断定せず、読めなかったと書く",
            "git-failed", "GIT_FAILED_OK"),
           ("catchup: 上限で切れた続きは、ローカルに commit が在れば git diff で file ごとに、なければ gh pr diff で出すと案内する", "diff-rest", "DIFF_REST_OK"),
           ("catchup: 指摘の行を含む関数の範囲を取り、境目の無い file・平らな file は前後の窓にする", "func-span", "FUNC_SPAN_OK"),

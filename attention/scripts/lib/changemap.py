@@ -162,7 +162,7 @@ def frames_section(cwd: extcmd.Where, paths: Sequence[str], rest: changeframe.Re
 
 
 def _outline_rows(path: str, added: list[str], rest: changeframe.Rest) -> list[str]:
-    """commit・範囲の、1 file の上限を超える新規 file。枠は「残り 1 枠 N 行」の案内だけになって何も伝えない
+    """1 file の上限を超える新規 file。枠は「残り 1 枠 N 行」の案内だけになって何も伝えない
     （実測: 346 行の仕様書）ので、PR の地図と同じく先頭と骨組みを出し、全文は rest のコマンドで。"""
     return [f"    === {path} （新規。{len(added)} 行。先頭と骨組みだけ——全文は {rest(path)}）" + filelang.lang_tag(path),
             *("    " + prefix + ln for prefix, ln in

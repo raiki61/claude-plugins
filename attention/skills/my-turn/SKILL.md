@@ -25,7 +25,7 @@ argument-hint: "[PR 番号]"
 
 1. 対象の PR を決める。引数の番号を使い、なければ `gh pr view --json number` で今のブランチの PR を引く。どちらもなければ、PR 番号を聞いて止まる。
 2. `gh pr view <番号> --json state,mergedAt,author,headRefOid,headRefName,isCrossRepository,statusCheckRollup` で今の状態を取る。merge 済み・閉じているなら、それを言って止まる。head（`headRefOid`）がローカルの `git rev-parse HEAD` と違えば、次の 3 つを順に確かめ、全部通ったときだけローカルを PR の先頭へ進める。
-   - 今のブランチが PR のブランチか: 追跡先（`git config --get-regexp '^branch\.<今のブランチ>\.(remote|merge)$'`）が、PR のリポジトリの `refs/pull/<番号>/head` か、PR の head の在るリポジトリの `refs/heads/<headRefName>` を指す。同じリポジトリの PR（`isCrossRepository` が偽）なら、`git branch --show-current` が `headRefName` と同じなだけでもよい。fork の PR は名前だけで決めない（fork の head が `main` のような名前だと、base 側のローカルの `main` を進めてしまう）。PR のブランチでないか detached なら、`/catchup <番号>` で PR のブランチへ移ってから呼び直すよう言って止まる。
+   - 今のブランチが PR のブランチか: 追跡先（`git config --get-regexp '^branch\.<今のブランチ>\.(remote|merge)$'`）が、PR のリポジトリの `refs/pull/<番号>/head` か、PR の head の在るリポジトリの `refs/heads/<headRefName>` を指す。同じリポジトリの PR（`isCrossRepository` が偽）なら、`git branch --show-current` が `headRefName` と同じなだけでもよい。fork の PR は名前だけで決めない（fork の head が `main` のような名前だと、base 側のローカルの `main` を進めてしまう）。PR のブランチでないか detached なら、持ち主に、`/catchup <番号>`（このプラグインのスキル。PR のブランチへ切り替える）を打ってから `/my-turn <番号>` を呼び直すよう言って止まる。
    - 追跡ファイルに未コミットの変更がないか: `git status --porcelain --untracked-files=no` が空。空でなければ、それを言って止まる（stash も commit もしない）。
    - 遅れているだけか: `git fetch --no-tags <PR のリポジトリを指す remote。ふつうは origin> refs/pull/<番号>/head` の後、`git merge --ff-only <headRefOid>` を打つ。ローカルが先に進んでいるか分かれていれば git が拒むか `Already up to date.` と返すので、`git rev-parse HEAD` が `headRefOid` になったかで確かめる。なっていなければ、git の言い分と、どちらを残すかを決めてほしいことを言って止まる（rebase・reset・普通の merge で合わせない）。
 

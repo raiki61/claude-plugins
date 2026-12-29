@@ -191,12 +191,13 @@ class RenderCliTest(unittest.TestCase):
     def test_bad_fields_exit_2_with_reasons(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = pathlib.Path(tmp)
-            flds = home / "f.json"
+            data, flds = home / "d.json", home / "f.json"
+            data.write_text(json.dumps(catchup_html.SAMPLE_DATA), encoding="utf-8")
             flds.write_text(json.dumps({"headline": "x"}), encoding="utf-8")
-            r = self.run_cli("--render", "-", str(flds), home=home)
+            r = self.run_cli("--render", str(data), str(flds), home=home)
             self.assertEqual(r.returncode, 2)
             self.assertIn("直す所が", r.stderr)
-            self.assertIn("title がない", r.stderr)
+            self.assertIn("next がない", r.stderr)
             self.assertFalse((home / ".cache").exists())
 
     def test_wrong_material_version_stops(self) -> None:
