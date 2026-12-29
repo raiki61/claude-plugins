@@ -250,7 +250,7 @@ class AfterCall(typing.TypedDict):
     input: dict[str, typing.Any]
 
 
-LandField = typing.Literal["mode", "gate", "check", "main", "pr_check"]   # [land] の、役ごとに替えられる文字列の項目（nodes/land.py の FIELDS）
+LandField = typing.Literal["mode", "gate", "check", "main", "pr_check", "verify"]   # [land] の、役ごとに替えられる文字列の項目（nodes/land.py の FIELDS）
 
 
 LandMode = typing.Literal["ff-after-ci", "pr", "none"]   # 取り込み方（[land] の mode）
@@ -264,6 +264,7 @@ class LandRules(typing.TypedDict):
     check: str | None
     main: str | None
     pr_check: str | None
+    verify: str | None
     queue: str | None
     batch: int
     after: list[AfterCall]

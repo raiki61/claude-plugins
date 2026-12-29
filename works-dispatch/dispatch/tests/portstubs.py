@@ -340,6 +340,9 @@ class GitStub(gittypes.Git):
     def rev(self, cwd: str, ref: str) -> str | None:
         unanswered("git.rev")
 
+    def revert_range(self, cwd: str, base: str, head: str, message: str) -> list[str]:
+        unanswered("git.revert_range")
+
     def root_of(self, common: str) -> str:
         unanswered("git.root_of")
 

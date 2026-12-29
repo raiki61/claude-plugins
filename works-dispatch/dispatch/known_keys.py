@@ -33,8 +33,8 @@ COMPANY = {
     "skills": ("id", "name", "description", "role", "model", "effort", "settings", "account", "start", "lifetime", "rent_or_buy",
                "paths"),
     "skills.start": ("report_to", "brief", "text", "every", "by"),
-    "land": ("mode", "gate", "check", "main", "pr_check", "queue", "batch", "roles", "after", "baselines"),
-    "land.roles": ("mode", "gate", "check", "main", "pr_check"),
+    "land": ("mode", "gate", "check", "main", "pr_check", "verify", "queue", "batch", "roles", "after", "baselines"),
+    "land.roles": ("mode", "gate", "check", "main", "pr_check", "verify"),
     "land.after": ("role", "tool", "input"),
 }
 # 会社の形の外した鍵: 表 → {鍵: 行き先（読まなくなった訳と、代わりに書く所）}。読まずに注記を出すだけ（古い鍵を読む期間は置かない。

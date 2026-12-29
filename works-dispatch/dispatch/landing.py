@@ -47,6 +47,7 @@ import landgate
 import landoffer
 import landplace
 import landtidy
+import landverify
 
 if typing.TYPE_CHECKING:
     from landtypes import LandStep
@@ -67,6 +68,7 @@ class Request:
     fold: landtidy.Fold
     config_path: str | None = None
     keep_removal: bool = False
+    undo: bool = True   # 入れた後の検証（verify）が落ちたら戻すか。戻す commit を入れる回は偽（戻しを重ねない）
 
 
 @dataclasses.dataclass(frozen=True)
@@ -270,7 +272,7 @@ def _carry_out(run: Run, plan: Plan) -> int:
         case "landed":
             print(f"ブランチ {run.dept.work_branch} はもうメインブランチ {run.shape.main} に入っている")
             run.hold.drop()
-            return landtidy.tidy(run.request.fold, run.outer.ports, run.dept, plan.head)
+            return _close(run, plan.head)
         case "rebase":
             return _land_from(run, plan, landplace.rebase_here(run.outer.ports, run.dept, plan.onto, run.shape.main, run.request.config_path))
         case "gate":
@@ -295,7 +297,7 @@ def _land_from(run: Run, plan: Plan, head: str | None) -> int:
 
 
 def _gate_and_publish(run: Run, head: str) -> int:
-    """ゲートを回し、緑なら push して片付ける。終了の値。"""
+    """ゲートを回し、緑なら push して、入れた後の検証と片付けまで進む。終了の値。"""
     try:
         verdict, label, points, ref = landgate.gate(run, head, run.dept.path)
     except (gitx.GitError, ghx.GhError, OSError, ValueError) as e:
@@ -305,8 +307,22 @@ def _gate_and_publish(run: Run, head: str) -> int:
     if verdict["result"] == "red":
         print(landplace.ask(run.outer.ports, run.dept.place, landcheck.red_text(run.dept.work_branch, label, points), run.request.config_path))
         return 1
+    base = run.outer.ports.git.rev(run.dept.path, f"refs/remotes/origin/{run.shape.main}")   # 入れる前の先頭（push すると head に進む）
     code = _publish(run, head)
-    return landafter.finish(run, head, ref) if code is None else code
+    if code is not None:
+        return code
+    landafter.finish(run, head, ref)
+    return _close(run, head, base)
+
+
+def _close(run: Run, landed: str, base: str | None = None) -> int:
+    """入れた後の検証と片付け（landverify.close）。落ちて戻す commit ができたら、それを同じ列とゲートに通して入れ、部署に知らせて 1。"""
+    ended = landverify.close(run, landed, base)
+    if not isinstance(ended, landverify.Undone):
+        return ended
+    print("入れた commit を戻す commit を作った。頭から回して入れる")
+    landverify.told(run, _land(dataclasses.replace(run.request, undo=False), run.outer, run.hold), ended.said)
+    return 1
 
 
 def _publish(run: Run, candidate: str) -> int | None:
@@ -422,6 +438,8 @@ def _show_gate(run: Run, plan: Plan) -> bool:
     print(f"緑なら: メインブランチをもう一度取り直し、まだ祖先ならメインブランチ {run.shape.main} を候補へ fast-forward して push する。赤なら失敗の要点を部署に頼む")
     if plan.batch > 1:
         _show_batch(run, plan)
+    if run.shape.rules["verify"]:
+        print(f"入れた後の検証: {run.shape.rules['verify']} を回し、入れた物が原因で落ちた（終わりの値 {landverify.BLAMED}）なら、入れた commit を戻す")
     if plan.after:
         print("入れた後の合図: " + "、".join(f"{x['role']}/{x['tool']}" for x in plan.after) + " を呼ぶ（片づかなければ AI に回す）")
     return True

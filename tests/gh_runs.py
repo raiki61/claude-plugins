@@ -24,7 +24,7 @@ RED = ("failure", "timed_out", "startup_failure")
 GREEN = ("success",)
 RUNS = 100   # workflow ごとに読む run の数。この中に緑が無ければ、最後の緑を別に引く
 NEW_SHOWN = 8   # 増えた落ちた試験の名前を、知らせの文に並べる上限
-FIELDS = "databaseId,status,conclusion,event,headSha,createdAt,updatedAt,url"
+FIELDS = "databaseId,status,conclusion,event,headSha,createdAt,updatedAt,url,attempt"
 # gh が GitHub に届かなかったときの文の字（小文字で照合）。Go の net/http の proxy への接続の失敗（"proxyconnect"）・接続の失敗
 # （"dial tcp"、時間切れの "i/o timeout"、"connection refused"・"connection reset by peer"・"network is unreachable"・"no route to host"、
 # 名前を引けない "no such host"・"temporary failure in name resolution"）・TLS の時間切れ・http.Client の時間切れと、
@@ -101,12 +101,14 @@ class Run:
     created_at: str   # created の、gh が返した字（文に出す）
     settled_at: datetime.datetime   # 最後に動いた時刻（updatedAt。決着した run では決着した時刻。無ければ created）
     url: str
+    attempt: int   # 何回目の回し（gh run rerun で増える）
 
     @classmethod
     def of(cls, raw: Mapping[str, typing.Any]) -> Run:
         at = _need(raw, "createdAt", str)
         return cls(_need(raw, "databaseId", int), _need(raw, "status", str), _text(raw, "conclusion"), _need(raw, "event", str),
-                   _need(raw, "headSha", str), when(at), at, when(_text(raw, "updatedAt") or at), _need(raw, "url", str))
+                   _need(raw, "headSha", str), when(at), at, when(_text(raw, "updatedAt") or at), _need(raw, "url", str),
+                   _need(raw, "attempt", int))
 
     @property
     def red(self) -> bool:

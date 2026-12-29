@@ -16,7 +16,6 @@ import deliver_target
 import shaperole
 import wakenames
 from nodes import batch, deliver, land, landqueue, provision, tree, wake
-import landtidy
 
 if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -63,9 +62,9 @@ def record_base(dept: landplace.Dept, commit: str, g: Git) -> bool:
     return True
 
 
-def finish(run: landing.Run, candidate: str, ref: str | None, riders: Sequence[TicketFacts] = ()) -> int:
-    """後始末の段（push し終えた後）: 束の控えと疑いの印を掃き、列の順番を渡し、代表の clone をそろえ、合図を打ち、company.base を進め、ゲートのブランチと
-    入れたブランチを origin から消し（drop_landed）、片付ける。
+def finish(run: landing.Run, candidate: str, ref: str | None, riders: Sequence[TicketFacts] = ()) -> None:
+    """後始末の段（push し終えた後。検証と片付けは landverify.close）: 束の控えと疑いの印を掃き、列の順番を渡し、代表の clone をそろえ、合図を打ち、company.base を進め、ゲートのブランチと
+    入れたブランチを origin から消す（drop_landed）。
     riders は束に乗せた部署（_look の事実の並び）で、合図に乗った部署の属性を渡す（合図は束ごとに 1 回。束の設計 9）。"""
     dept, shape, outer = run.dept, run.shape, run.outer
     g, source, main = outer.ports.git, dept.source, shape.main
@@ -84,7 +83,6 @@ def finish(run: landing.Run, candidate: str, ref: str | None, riders: Sequence[T
     # この部署がメインブランチを知った位置を、入れた後のメインブランチに進める（次の --land のゲートは、ここより後にほかの部署が入れた行を見る）
     record_base(dept, candidate, g)
     _drop_branches(run, ref, [dept.work_branch, *(f["branch"] for f in riders)], candidate)
-    return landtidy.tidy(run.request.fold, outer.ports, dept, candidate)
 
 
 def _drop_branches(run: landing.Run, ref: str | None, branches: Sequence[str], landed: str) -> None:

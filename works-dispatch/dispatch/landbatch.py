@@ -16,7 +16,7 @@ from nodes import batch, land, landcheck, landqueue, landrebase
 import landafter
 import landgate
 import landplace
-import landtidy
+import landverify
 
 if typing.TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Iterator, Sequence
@@ -37,7 +37,7 @@ class Pushed:
 
 @dataclasses.dataclass(frozen=True)
 class Untied:
-    """束にしないか、赤でほどいた。束ね役 1 本を先頭 head で回す。"""
+    """束にしないか、赤を二分して束ね役だけが残った。束ね役 1 本を先頭 head で回す。"""
 
     head: str
 
@@ -47,6 +47,13 @@ class Shrunk:
     """ゲートの間に乗る札が抜けた。残す札 riders で束を作り直す。"""
 
     riders: list[TicketFacts]
+
+
+@dataclasses.dataclass(frozen=True)
+class Reddened:
+    """束のゲートが赤だった。乗せた札 kept の前の半分で回し直す。"""
+
+    kept: list[TicketFacts]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -63,7 +70,7 @@ class Stopped:
     code: int
 
 
-BatchEnd = Pushed | Untied | Shrunk | Moved | Stopped
+BatchEnd = Pushed | Untied | Shrunk | Reddened | Moved | Stopped
 
 
 def _look(run: landing.Run, base: str, only: Collection[str] | None = None) -> list[TicketFacts]:
@@ -143,9 +150,7 @@ def _batch_once(run: landing.Run, head: str, base: str, riders: Sequence[TicketF
         return Stopped(1)
     print(f"ゲート（{label}）: {'緑' if verdict['result'] == 'green' else '赤'}")
     if verdict["result"] == "red":
-        landafter.suspects_without(run, (), {f["branch"]: f["original"] for f in kept})
-        print("束が赤だったので束をほどき、束ね役 1 本で回し直す（乗っていた札には疑いの印を付け、それぞれの順番で 1 本ずつ通る）")
-        return Untied(head)
+        return Reddened(kept)
     alive = landqueue.alive(queue)
     gone = next((i for i, f in enumerate(kept) if f["ticket"] not in alive), None)
     if gone is not None:
@@ -202,7 +207,10 @@ def _stage(run: landing.Run) -> Iterator[str]:
 
 
 def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: list[TicketFacts], marked: set[str]) -> Pushed | Untied | Stopped:
-    """束を押し込めるか、束をやめるまで組み直して回し、乗せた札を marked に足していく。"""
+    """束を押し込めるか、束をやめるまで組み直して回し、乗せた札を marked に足していく。ゲートが赤なら、束の前の半分（束ね役を入れて数える）で
+    回し直す。後ろの半分は列に残り、次の束ね役が同じに回す。赤の束と、入った束（か束ね役 1 本）の差が札 1 つになれば、その札が原因なので
+    疑いの印を付ける（1 本で通す）。Bors の束の二分と同じ形（https://github.com/bors-ng/bors-ng ）。"""
+    red: list[TicketFacts] = []
     while True:
         marked |= {f["ticket"] for f in riders}
         with _stage(run) as stage:
@@ -214,8 +222,24 @@ def _run_batches_until_pushed(run: landing.Run, head: str, base: str, riders: li
             if isinstance(again, Stopped):
                 return again
             base, head, riders = again
+        elif isinstance(ended, Reddened) and len(ended.kept) > 1:
+            red, riders = ended.kept, ended.kept[:len(ended.kept) // 2]
+            print(f"束が赤だったので二分し、前の半分（{'・'.join([run.dept.name, *(f['name'] for f in riders)])}）で回し直す。残りは次の束で回す")
         else:
-            return ended
+            return _narrowed(run, head, red, ended)
+
+
+def _narrowed(run: landing.Run, head: str, red: list[TicketFacts], ended: Pushed | Untied | Reddened | Stopped) -> Pushed | Untied | Stopped:
+    """束の回し直しの終わり。最後に赤だった束の札から入った札を除いて 1 つだけ残れば、その札に疑いの印を付ける。"""
+    if isinstance(ended, Reddened):   # 束ね役と札 1 つの束が赤。束ね役 1 本で回す
+        red, ended = ended.kept, Untied(head)
+    if isinstance(ended, Stopped):
+        return ended
+    left = red[len(ended.kept) if isinstance(ended, Pushed) else 0:]
+    if len(left) == 1:
+        print(f"束の赤の原因は札 {left[0]['name']} に絞れた。疑いの印を付け、その札は自分の順番で 1 本で通す")
+        landafter.suspects_without(run, (), {left[0]["branch"]: left[0]["original"]})
+    return ended
 
 
 def bundle(run: landing.Run, head: str, base: str) -> int | Untied:
@@ -237,9 +261,17 @@ def bundle(run: landing.Run, head: str, base: str) -> int | Untied:
             return code
         case Pushed():
             print(f"束で入れた: {run.dept.name}・{'・'.join(f['name'] for f in ended.kept)}（乗った部署は、それぞれの --land か作業場の追いつきで受け取る）")
-            return landafter.finish(run, ended.candidate, ended.ref, ended.kept)
+            landafter.finish(run, ended.candidate, ended.ref, ended.kept)
+            return _closed(run, ended.candidate)
         case never:
             typing.assert_never(never)
+
+
+def _closed(run: landing.Run, landed: str) -> int:
+    """束で入った部署の、入れた後の検証と片付け。束では入れる前の先頭を渡さないので、戻す commit はできない（landverify.close）。"""
+    ended = landverify.close(run, landed)
+    assert isinstance(ended, int)
+    return ended
 
 
 def _first_riders(run: landing.Run, head: str, base: str) -> list[TicketFacts]:
@@ -314,4 +346,4 @@ def adopt(run: landing.Run, head: str, base: str) -> tuple[int | None, landing.R
     print(f"束（束ね役 {leader}）でメインブランチに入った（ブランチ {run.dept.work_branch} を写し {new[:7]} に替えた）")
     landafter.sweep_batches(run, base)
     run.hold.drop()
-    return landtidy.tidy(run.request.fold, ports, run.dept, new), run, new
+    return _closed(run, new), run, new

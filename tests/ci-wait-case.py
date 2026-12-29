@@ -6,7 +6,9 @@
 - red: 最初に決着した run が赤なら、後の run が途中でも 1 で終わり、落ちた試験を、1 つ前の決着した run でも落ちていた物と新しい物に分ける。
   ランナーを割り当てられなかった run は、1 つ前の決着した run に数えない
 - healed: 最初に決着した run が赤でも、最新の決着した run が緑なら 0 で終わり、赤だった run と、間の commit の範囲を添える
-- unstarted: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直す手を出して 1 で終わる
+- unstarted: ランナーを割り当てられなかった run は決着に数えず後の run を待ち、後の run が無ければ回し直して待つ
+- blamed: 1 つ前の決着した run が緑で間の push が自分の 1 つだけの赤は、回し直すか後の run を待ち、同じく落ちれば 10、緑なら 0 で終わる。
+  間にほかの push が在れば、原因を決めずに 1
 - giveup: main に入っていない commit と引数の誤りは 2、決着しないまま上限を過ぎた・GitHub を読めないは 3。利用制限と通信の失敗は読み直す
 """
 
@@ -29,8 +31,8 @@ wait = module_file.load(ROOT / "tests" / "ci-wait.py", "ci_wait")
 MAIN = "abcdef"   # 偽物の main の commit の並び（古い順。SHA は字を 8 つ並べた物）。x は main に無い commit
 
 
-def r(i: int, conclusion: str | None, sha: str, status: str = "completed") -> dict[str, object]:
-    return {"databaseId": i, "status": status, "conclusion": conclusion, "event": "push", "headSha": sha * 8,
+def r(i: int, conclusion: str | None, sha: str, status: str = "completed", attempt: int = 1) -> dict[str, object]:
+    return {"databaseId": i, "attempt": attempt, "status": status, "conclusion": conclusion, "event": "push", "headSha": sha * 8,
             "createdAt": f"2026-12-22T00:{i:02}:00Z", "updatedAt": f"2026-12-22T00:{i:02}:30Z", "url": f"https://example.invalid/runs/{i}"}
 
 
@@ -40,6 +42,7 @@ class Fake:
 
     def __init__(self, *looks: list[dict[str, object]] | str, failed: dict[int, list[str]] | None = None, unstarted: tuple[int, ...] = ()) -> None:
         self.looks, self.failed, self.unstarted, self.slept = list(looks), failed or {}, unstarted, 0.0
+        self.reran: list[str] = []
 
     def git(self, argv: list[str]) -> tuple[int, str, str]:
         if argv[0] == "rev-parse":
@@ -55,6 +58,9 @@ class Fake:
         if argv[1:3] == ["run", "list"]:
             got = self.looks.pop(0) if len(self.looks) > 1 else self.looks[0]
             return (1, "", got) if isinstance(got, str) else (0, json.dumps(got), "")
+        if argv[1:3] == ["run", "rerun"]:
+            self.reran.append(argv[3])
+            return 0, "", ""
         if argv[3] == "--job":
             return 0, "".join(f"test\trun\t2026-12-22T00:00:00Z   FAIL {n} — x\n" for n in self.failed[int(argv[4])]), ""
         i = int(argv[3])
@@ -110,9 +116,26 @@ def unstarted() -> None:
     lost = r(3, "failure", "c")
     code, out = go(Fake([r(4, None, "d", "queued"), lost], [r(4, "success", "d"), lost], unstarted=(3,)), "c")
     check(code == 0 and "runs/4" in out, f"ランナーを割り当てられなかった run の後の run を待たない: {code} {out}")
-    code, out = go(Fake([lost], unstarted=(3,)), "c")
-    check(code == 1 and "gh run rerun 3 --failed" in out, f"後の run が無いのに、回し直す手を出さない: {code} {out}")
+    fake = Fake([lost], [lost], [r(3, "success", "c", attempt=2)], unstarted=(3,))
+    code, out = go(fake, "c")
+    check(code == 0 and fake.reran == ["3"], f"後の run が無いのに、1 度だけ回し直して待たない: {code} {fake.reran} {out}")
     print("UNSTARTED_OK")
+
+
+def blamed() -> None:
+    before, mine = r(1, "success", "b"), r(2, "failure", "c")
+    again = r(2, None, "c", "in_progress", 2)
+    for second, want in (("failure", wait.BLAMED), ("success", 0)):   # 回し直しの決着で分ける（緑なら揺れる試験）
+        fake = Fake([mine, before], [again, before], [r(2, second, "c", attempt=2), before], failed={2: ["alpha"]})
+        code, out = go(fake, "c")
+        check(code == want and fake.reran == ["2"], f"回し直しの {second} で {want} にならない: {code} {fake.reran} {out}")
+    for name, want in (("alpha", wait.BLAMED), ("beta", 1)):   # 後の run が在れば、回し直さずにその決着を待つ
+        fake = Fake([r(3, None, "d", "queued"), mine, before], [r(3, "failure", "d"), mine, before], failed={2: ["alpha"], 3: [name]})
+        code, out = go(fake, "c")
+        check(code == want and not fake.reran, f"後の run の {name} の赤で {want} にならない: {code} {fake.reran} {out}")
+    code, out = go(Fake([r(3, "failure", "d"), r(2, "cancelled", "c"), before], failed={3: ["alpha"]}), "d")
+    check(code == 1, f"間にほかの push が在るのに、原因を決める: {code} {out}")
+    print("BLAMED_OK")
 
 
 def giveup() -> None:
@@ -131,4 +154,4 @@ def giveup() -> None:
 
 
 if __name__ == "__main__":
-    {"green": green, "red": red, "healed": healed, "unstarted": unstarted, "giveup": giveup}[sys.argv[1]]()
+    {"green": green, "red": red, "healed": healed, "unstarted": unstarted, "blamed": blamed, "giveup": giveup}[sys.argv[1]]()

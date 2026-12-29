@@ -167,10 +167,11 @@ class Bundle(LandCase):
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(self.queue, ticket + suffix))
 
-    def checker(self, red: bool = False) -> Checker:
+    def checker(self, *culprits: str) -> Checker:
+        """culprits の名の部署のファイルが 2 つとも（1 つならそれが）在る場所で赤になるゲート。"""
         def run(command: str, cwd: str, env: Mapping[str, str] | None = None) -> tuple[int, str]:
             self.gates.append((cwd, dict(env or {})))
-            return (1, "落ちた") if red and (env or {}).get(landgate.WORKS_LAND_KEY, "").endswith(" batch") else (0, "")
+            return (1, "落ちた") if culprits and all(os.path.exists(os.path.join(cwd, f"{n}.txt")) for n in culprits) else (0, "")
         return run
 
     def g_base(self, n: str) -> str | None:
@@ -228,16 +229,19 @@ class Bundle(LandCase):
         self.assertFalse(self.on_main("c.txt"))
         self.assertEqual(landqueue.batches(self.queue), [])
 
-    def test_a_red_batch_marks_riders_and_the_leader_goes_alone(self) -> None:
-        heads = {n: self.work(n) for n in ("a", "b", "c")}
-        self.wait("b", "c")
-        code, out = self.land(self.w, self.ports, checker=self.checker(red=True), name="a")
-        self.assertEqual(code, 0, out)
-        # 束のゲートが赤なら、束をほどいて束ね役だけを 1 本のゲートで通す
-        self.assertEqual([e[landgate.WORKS_LAND_KEY] for _, e in self.gates], ["feat/a batch", "feat/a"])
-        self.assertTrue(self.on_main("a.txt"))
-        self.assertFalse(self.on_main("b.txt"))
-        self.assertEqual(landqueue.suspects(self.queue), {"feat/b": heads["b"], "feat/c": heads["c"]})
+    def test_a_red_batch_is_halved_until_the_culprit_is_the_only_one_left_out(self) -> None:
+        # 赤の束は前の半分で回し直し、緑になった組は入れる。赤の組と緑の組の差が札 1 つなら、その札だけに疑いの印を付ける。
+        # 2 つ揃うと赤になる組（b と、束ね役の a）でも、後から乗った側が原因に残る
+        for culprits, landed, marked, gates in ((("c",), "ab", "c", 2), (("b",), "a", "b", 3), (("a", "b"), "a", "b", 3)):
+            with self.subTest(culprits=culprits):
+                self.setUp()
+                heads = {n: self.work(n) for n in ("a", "b", "c")}
+                self.wait("b", "c")
+                code, out = self.land(self.w, self.ports, checker=self.checker(*culprits), name="a")
+                self.assertEqual(code, 0, out)
+                self.assertEqual("".join(n for n in "abc" if self.on_main(f"{n}.txt")), landed)
+                self.assertEqual(landqueue.suspects(self.queue), {f"feat/{marked}": heads[marked]})
+                self.assertEqual(len(self.gates), gates)
 
     def test_a_rider_that_committed_after_the_batch_moves_its_commit_onto_the_copy(self) -> None:
         self.work("a")
