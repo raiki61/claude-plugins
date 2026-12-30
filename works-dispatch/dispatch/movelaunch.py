@@ -93,10 +93,10 @@ def _book(command: Command, target: movestop.Target, chosen: str) -> str:
     # で同じアカウントのまま起動し直す
     # 前の予約で残した訳の控えは外す（新しい予約が同じ訳で移せなくても、ログと会話に出す。wake_check の _move）
     target.mark({wakenames.MOVE_TO: (command.a.account or accounts.ANY) if chosen != target.old else chosen,
-                 wakenames.MOVE_FAILED: None, wakenames.MOVE_SKIPPED: None}, command.ports)
+                 wakenames.MOVE_FAILED: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_TOLD: None}, command.ports)
     return ("。次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を打ったターンの終わり）で"
-            "起動し直すよう印した" if chosen == target.old else "。そのターンの終わりに移すよう予約した。裏の処理が残っていれば、それが終わるか "
-            f"{wakestate.STOP_GRACE // 60} 分たってから移る") + f"（属性 company.{wakenames.MOVE_TO}）"
+            "起動し直すよう印した" if chosen == target.old else "。そのターンの終わりに移すよう予約した。裏の処理が残っていれば、それが終わ" +
+            ("ったターンの終わりに移る" if target.head else f"るか {wakestate.STOP_GRACE // 60} 分たってから移る")) + f"（属性 company.{wakenames.MOVE_TO}）"
 
 
 def relaunch(command: Command, survey: Survey, target: movestop.Target, order: Order) -> int:
@@ -110,7 +110,7 @@ def relaunch(command: Command, survey: Survey, target: movestop.Target, order: O
         # （1 つだけ覚えると、2 つの先を交互に選び直す）。訳がアカウントに無くても覚える（accounts.kept）が、持ち主か窓口が名指し直せば外れる
         # （move._Once.prepare）。窓の前に部署の会話でない会話が居て移せなかったとき（movestop）も覚える
         target.mark({wakenames.MOVE_KEPT: accounts.kept_with(target.attrs.move_kept, chosen)}, ports)
-    told = None
+    told = _tell_undone(inbox, target, said, ports) if a.if_changed and rc not in (0, NOT_NOW) else None
     if rc == NOT_NOW and not (a.if_changed or a.if_limited):
         said = (said or "") + _book(command, target, chosen)
         if command.cwd and not filex.inside(command.cwd, target.dept["path"]):
@@ -123,7 +123,7 @@ def relaunch(command: Command, survey: Survey, target: movestop.Target, order: O
 
 def _log_moved(command: Command, target: movestop.Target, order: Order, rc: int, detail: str | None) -> None:
     """起動し直した・起動し直せなかったことを、ログに kind moved で残す。待ち受けの --if-changed が今は起動し直さない（NOT_NOW）で終わった
-    ときは、同じ訳を 1 度だけ残す。待ち受けは予約の在る間、数秒ごとに試し直すので、訳が替わらない間は残した行が今の形を言い続けている
+    ときは、同じ訳を 1 度だけ残す。待ち受けは予約の在る間、ターンの終わりごと（渡せる時を待つ間は数秒ごと）に試し直すので、訳が替わらない間は残した行が今の形を言い続けている
     （2026-12-23 に my_notes で同じ行が 1,515 行並んだ。タスク d87ac6）。残した訳は属性 company.move-failed に書く。移さないと決めた訳
     （company.move-skipped）と分けるのは、あちらは移すかの判断が回ごとに外し・書き替えるため。受けているタスクが替われば同じ訳でもまた残す。
     人が打った --move は、打った回ごとに残す。"""
@@ -141,10 +141,6 @@ def _log_moved(command: Command, target: movestop.Target, order: Order, rc: int,
 def _tell(inbox: InboxDir, target: movestop.Target, chosen: str, said: str, ports: Ports) -> str:
     """今は起動し直さないで止めた訳を、起動し直そうとした会話にログの知らせで渡す（待ち受けが入力フィールドに打たずに会話へ渡すので、
     持ち主はその会話の窓で訳を見る）。待ち受けが居ないか張った跡も無ければ渡さない（--note と同じ見方）。出す行。"""
-    to, heard = convos.listener(inbox, target.company["name"], target.attrs.name)
-    place = ports.git.git_dir(target.dept["path"])
-    if not (to and (heard or place and wakestate.has_history(inbox, place))):
-        return f"注記: {to or '名前の無い会話'} には待ち受けの跡が無いので、起動し直さなかった訳を知らせていない"
     if chosen == target.old:
         text = (f"知らせ（返事は要らない）: この会話を --move で同じアカウント {chosen} のまま起動し直そうとしたが、止めた（{said}）。"
                 "次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にこの会話で dispatch.py --rest を打ったターンの"
@@ -154,6 +150,27 @@ def _tell(inbox: InboxDir, target: movestop.Target, chosen: str, said: str, port
                 "このターンの終わりに、待ち受けがほかのアカウントへ移し、新しい会話がタスクを続ける。"
                 f"作業場の git ディレクトリ（git rev-parse --git-dir）の {wakenames.HANDOFF} に引継ぎ（完了したこと・次の手）を書いてから"
                 "ターンを終えると、新しい会話がそこから続ける")
+    return _notify(inbox, target, text, ports)
+
+
+def _tell_undone(inbox: InboxDir, target: movestop.Target, said: str | None, ports: Ports) -> str | None:
+    """予約した移しで、前の会話を終えた後に新しい会話を起動できなかったなら（予約の印はもう外れている）、訳を戻した会話にログの知らせで渡す。出す行。
+    前の会話を終える前に止まった回は、待ち受けがログの moved の行から知らせる（wake_check の _move）ので、None。"""
+    if target.attrs.move_to in (None, target.old):
+        return None
+    try:
+        now = ports.attrs(target.dept["path"])
+    except (gitx.GitError, OSError) as e:
+        return f"注記: 部署の属性を読めないので、移せなかった訳を会話に知らせていない（{e}）"
+    return None if now and now.move_to else _notify(inbox, target, movetext.unmoved_text(said or "上の出力を見る", False), ports)
+
+
+def _notify(inbox: InboxDir, target: movestop.Target, text: str, ports: Ports) -> str:
+    """起動し直せなかった訳の知らせ text を、target の会話宛てにログに置く。待ち受けの居る会話か、張った跡の在る会話にだけ置く。出す行。"""
+    to, heard = convos.listener(inbox, target.company["name"], target.attrs.name)
+    place = ports.git.git_dir(target.dept["path"])
+    if not (to and (heard or place and wakestate.has_history(inbox, place))):
+        return f"注記: {to or '名前の無い会話'} には待ち受けの跡が無いので、起動し直さなかった訳を知らせていない"
     try:
         deliver.log(inbox, wake.notice(to, wake.NOTE, wake.Letter(None, None, text), ports.now()))
     except OSError as e:
@@ -221,7 +238,8 @@ def _stopped_marks(attrs: deptattrs.Attrs, hold: str | None) -> dict[str, str | 
     ask = attrs.ask
     done = ask and attrs.delivered == ask and attrs.fresh == role.FRESH
     return {"session": None, "job": None, wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None,
-            wakenames.MOVE_TO: None, wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_FAILED: None, wakenames.LIMIT_HOLD: hold,
+            wakenames.MOVE_TO: None, wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_FAILED: None, wakenames.MOVE_TOLD: None,
+            wakenames.LIMIT_HOLD: hold,
             **({"cleared": ask} if done else {})}
 
 
@@ -281,7 +299,8 @@ def _move_desk(command: Command, survey: Survey, target: movestop.Target, order:
     # 前の会話は終わった。起動する値を書き、待ち受けと区切りの印を外す
     target.mark({wakenames.LAUNCHED: ready.key, wakenames.LAUNCHING: "1",
                  wakenames.RESTARTING: None, wakenames.RESTART_KEPT: None, wakenames.REST: None, wakenames.MOVE_TO: None,
-                 wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_FAILED: None, wakenames.LIMIT_HOLD: order.hold}, ports)
+                 wakenames.MOVE_KEPT: None, wakenames.MOVE_SKIPPED: None, wakenames.MOVE_FAILED: None, wakenames.MOVE_TOLD: None,
+                 wakenames.LIMIT_HOLD: order.hold}, ports)
     handoff, settle_handoff = movetext.handoff(folder)
     text = movetext.first_text(attrs, target.dept, target.old, order.chosen, order.why) + movetext.shells_said(ended.shells) + handoff
     told = launch.Talk(attrs.name or "窓口", ready.conf, text, model=ready.model, effort=ready.effort)

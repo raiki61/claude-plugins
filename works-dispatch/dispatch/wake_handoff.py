@@ -304,14 +304,14 @@ def move_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launc
     予約（company.move-to が今と違うアカウント）・使える時間帯の終わる手前・選ばない線（limit_percent）はいつでも、使用率の目安
     （move_early_percent）は移す費用の安い時（wake_move.light）だけ移す。文脈の長さを読むのは、目安の腕が移すと答え、タスクの区切り
     （wake_move.boundary）でもないときだけ。ほかの腕では区切りかだけを返し、--if-changed は区切りでなければ --mid-task で決め直す
-    （控えを取り直して目安の腕だけが残ったとき、タスクの途中の会話を移さない）。終わりの印（company.finished。--retire が畳む）が在るときと、起動し直さない訳（held_back）が在るときは移さない。
+    （控えを取り直して目安の腕だけが残ったとき、タスクの途中の会話を移さない）。終わりの印（company.finished。--retire が畳む）が在るとき・この会話の起動し直しがもう走っているとき（結末はその回が出す）・起動し直さない訳（held_back）が在るときは移さない。
     裏の処理か保留のタスクが在っても、予約・時間帯・選ばない線の腕（急ぐ移し）は移す答えを返す（裏の処理の猶予を待つのは wake_check の _move）。
     急がない目安の腕（EASY）は、裏の処理を止めてまでも、保留の答えを返す会話の中身を消してまでも移さない。
     今のアカウントのまま起動し直す名指し（company.move-to が今のアカウント）は、ここでは扱わない（区切りまで待つ。restart_due）。"""
     got, payload = turn.got, turn.payload
     judge_of = judge_of or wake_move.judge
     light_of = light_of or wake_move.light
-    if chat.event(payload) != "Stop" or attrs.finished:
+    if chat.event(payload) != "Stop" or attrs.finished or attrs.restarting == got["session"]:
         return None
     try:
         got_, cheap = judge_of(got, attrs, True), wake_move.boundary(attrs)
@@ -365,7 +365,7 @@ def park_waiting(got: WakePlan, attrs: deptattrs.Attrs, now: Callable[[], float]
     回答待ちでなければ、印だけを合わせて None
     （check は HOLD を返し、待ち受けが間を置いて試し直す。一度しくじったまま渡さずに黙って待ち続けない）。
     回答待ちのまま次を渡さないと、タスクの本文で日付まで待つと決めたタスクの後ろに、ほかのタスクが何日も積まれた（2026-10-31 から 4 日、
-    my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは自分の判断では会話を空にも起動し直しもしないので（must_clear・held_back）、
+    my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは次のタスクのために会話を空にも起動し直しもしないので（must_clear・held_back）、
     答えを返す会話の中身は残る。回答待ちのタスクは A2A の input-required に当たり、ほかのタスクを止めない。"""
     why = attrs.waiting_why or "回答待ち"
     here = receiver(got)

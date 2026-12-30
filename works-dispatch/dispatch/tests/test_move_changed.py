@@ -11,7 +11,8 @@ import movelaunch
 import movetext
 import rolelaunch
 import wakenames
-from nodes import accounts, deliver, provision
+import wakestate
+from nodes import accounts, deliver, provision, wake
 from .portstubs import swap, swap_start
 from .move_cases import MoveWorld
 from .typed import given

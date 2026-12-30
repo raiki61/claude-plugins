@@ -116,14 +116,16 @@ class _Checker:
         untied[edges[0][0]] = tries + [ran and ran[1]]   # 走らせられなかった回・落ちた回（None）も数え、次の確かめで回し直す
 
     def check(self) -> Verdict | None:
-        """段を回した答え。予約した移しができなかった訳が在れば、会話に渡す字に添える（渡す字が無ければ、その訳だけで会話を再開させる）。渡せる時を
-        待つ間（HOLD）は持っておき、会話を空にした・畳んだ・起動し直した（end）なら知らせない（訳はログの moved の行に在る）。"""
+        """段を回した答え。予約した移しができなかった訳が在れば、会話に渡す字に添える（渡す字が無ければ、その訳だけで会話を再開させる）。知らせた印は
+        渡す時に書くので、渡せる時を待つ間（HOLD）に終わったか、会話を空にした（end）なら、予約の残る限り、次のターンの終わりに知らせる。"""
         verdict = self._steps()
         if self.unmoved is None or verdict and verdict[0] != "wake":
             return verdict
         (why, kept), self.unmoved = self.unmoved, None
+        self._mark_told()
         if verdict is None:
-            return "wake", wake_move.unmoved_text(why, kept)
+            import movetext   # 知らせる時だけ要る（待ち受けが起動で読む物を増やさない）
+            return "wake", movetext.unmoved_text(why, kept)
         return "wake", f"（予約した移し〔--move〕ができなかった: {why}）\n{verdict[1]}"
 
     def _steps(self) -> Verdict | None:
@@ -183,19 +185,27 @@ class _Checker:
 
     def _move(self, attrs: deptattrs.Attrs) -> Verdict | None:
         """ほかのアカウントへ移す段（_try_move）。予約が在るのに移せなければ、訳を会話に知らせるよう控える（unmoved。check が渡す）。訳は、移せなかった回が
-        ログに足した moved の行から読む。知らせるのは、予約ごとに初めの 1 度（属性 company.move-failed が空。--move が予約するときに空にする）と、
+        ログに足した moved の行から（同じ訳で行を足さなければ属性 company.move-failed から）読む。知らせるのは、予約ごとに 1 度（属性 company.move-told）と、
         予約が外れた時だけ（打ちかけの字のように訳の字が回ごとに替わっても、ターンの終わりのたびに会話を起動しない）。"""
         if not wake_move.reserved(attrs):
             return self._try_move(attrs)
         got = self.got
         pos = wakestate.size_of(os.path.join(got["inbox"], wakenames.LOG))
         verdict = self._try_move(attrs)
-        why = None if verdict else wake_move.unmoved_since(got, attrs, pos)
-        if why:
-            kept = wake_move.reserved(self.sight.attrs_of(got["cwd"]))
-            if not (attrs.move_failed and kept):
-                self.unmoved = why, kept
+        if verdict is None:
+            now = self.sight.attrs_of(got["cwd"])
+            kept, why = wake_move.reserved(now), wake_move.unmoved_since(got, attrs, pos)
+            if kept:
+                why = None if now.move_told else why or wake_move.failed_why(now)
+            self.unmoved = (why, kept) if why else self.unmoved
         return verdict
+
+    def _mark_told(self) -> None:
+        """今の予約で移せなかった訳を会話に知らせた印を書く。書けなくても知らせる（次のターンの終わりにもう 1 度知らせうるだけ）。"""
+        try:
+            provision.mark(self.got["cwd"], self.got["root"], {wakenames.MOVE_TOLD: "1"}, gitx)
+        except (gitx.GitError, OSError) as e:
+            filex.warn(f"注記: 予約した移しができなかった訳を知らせた印を書けない（{type(e).__name__}: {e}）")
 
     def _note_unmoved(self, why: str) -> None:
         """予約した移しをしなかった訳をログに残す（wake_move.note_unmoved）。書けなくても待ち受けは続ける。"""

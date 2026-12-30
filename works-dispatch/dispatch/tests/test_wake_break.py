@@ -15,6 +15,7 @@ from unittest import mock
 
 from taskcore.ids import AskId, JobId, SessionId
 import installed
+import movetext
 from deptattrs import Attrs
 import placeattrs
 import role_hook
@@ -272,6 +273,25 @@ class HookBreak(HookBase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.RESTARTING, attrs)
         self.assertNotIn(wakenames.RESTART_KEPT, attrs)   # 次の区切りでまた試す
+
+    def test_a_restart_that_a_person_interrupts_leaves_no_mark_that_blocks_the_next_one(self) -> None:
+        # 走らせている間に人が打って待ち受けが替わっても、起動し直しの印（company.restarting）は、走る間は残り（2 本走らせない）、止めずに終われば外れる
+        # （残ると、この会話は二度と起動し直されない）
+        opus = rolelaunch.launch_key(role_of("担当", model="opus"))
+        self.fresh_dept()
+        got = self.plan(sid="j1")
+        wakemark.claim(wakemark.Seat(got["inbox"], got["place"], got["names"], got["session"], got["owner"]), "t1", 0)
+        polls: list[int | None] = [None, None, wakenames.NOT_NOW, wakenames.NOT_NOW]
+        running = mock.Mock(spec=subprocess.Popen, **{"poll.side_effect": polls})
+        marks: list[str | None] = []
+
+        def interrupt(_: float) -> None:
+            wakemark.claim(wakemark.Seat(got["inbox"], got["place"], got["names"], got["session"], got["owner"]), "paused", 0)
+            marks.append(self.g.worktree_attrs(self.place).get(wakenames.RESTARTING))
+        self.assertTrue(wake_spawn.restart_first(got, opus, spawner=wake_spawn.Spawner(lambda argv, **kw: running, now=lambda: 5),
+                                                 clock=wake.Clock(pause=interrupt, parent=lambda: got["owner"])))
+        self.assertEqual(marks, ["j1", "j1"])
+        self.assertNotIn(wakenames.RESTARTING, self.g.worktree_attrs(self.place))
 
     @unittest.skipIf(os.name == "nt", "切り離しは /bin/sh の殻で、Windows では使わない（wake_hook・limit_hook は Windows で切り離さずに起動する）")
     def test_the_move_runs_detached_from_the_talk_and_writes_its_output_and_end(self) -> None:
@@ -550,7 +570,7 @@ class HookBreak(HookBase):
             return self.fail("起動し直せない形で、移すコマンドを走らせた")
         for case, key, restart in (("移す前に止めた（会社の形を読めない）", None, never), ("移すコマンドが訳を残さずに終わった", opus, lambda: False)):
             with self.subTest(case):
-                provision.mark(self.place, self.src, {wakenames.MOVE_FAILED: None}, self.g)
+                provision.mark(self.place, self.src, {wakenames.MOVE_FAILED: None, wakenames.MOVE_TOLD: None}, self.g)
                 before = len(self.moved_rows())
                 kind, text = given(self.reserved_turn(restart, key))
                 (why,) = self.moved_rows()[before:]
@@ -578,6 +598,14 @@ class HookBreak(HookBase):
         self.assertIsNone(self.reserved_turn(command("字「あい」"), opus))
         self.assertIn("使えない先", given(given(self.reserved_turn(command("使えない先", **{wakenames.MOVE_TO: None}), opus))[1]))
 
+    def test_a_reason_not_yet_told_is_told_at_a_later_turn_end(self) -> None:
+        # 移せなかったターンの終わりに会話を空にしたなどで知らせられなくても、予約の残る限り、同じ訳を次のターンの終わりに知らせる
+        opus = rolelaunch.launch_key(role_of("担当", model="opus"))
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "account": "a1", wakenames.MOVE_TO: "a2",
+                                              wakenames.LAUNCHED: opus, wakenames.MOVE_FAILED: "a1/a2/None/窓の/字"}, self.g)
+        self.assertIn("窓の/字", given(given(self.reserved_turn(lambda: False, opus))[1]))
+        self.assertIsNone(self.reserved_turn(lambda: False, opus))
+
     def test_the_reason_goes_along_with_the_next_ask(self) -> None:
         # 渡すタスクが在れば、訳はその字の頭に添えて 1 度で渡す
         opus = rolelaunch.launch_key(role_of("担当", model="opus"))
@@ -589,7 +617,7 @@ class HookBreak(HookBase):
         self.assertIn(given(self.moved_rows()[-1]), given(text).splitlines()[0])
         self.assertIn("a7", given(text).splitlines()[-1])
         self.assertFalse(wake_compact.sent(text))   # タスクの字は待ち受けの文と数えない（印を外す）
-        self.assertTrue(wake_compact.sent(wake_move.unmoved_text("訳", True)))
+        self.assertTrue(wake_compact.sent(movetext.unmoved_text("訳", True)))
 
     def test_a_due_move_waits_out_the_grace_for_background_work_and_then_moves(self) -> None:
         # 裏の処理は新しい会話へ引き継げず、移すときに会話と一緒に止める。急ぐ移し（予約・時間帯・選ばない線）は、裏の処理を

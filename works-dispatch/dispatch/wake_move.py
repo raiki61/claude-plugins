@@ -4,7 +4,7 @@
 - judge: 使用率の控えを取り直さずに読み、accounts.early（移す腕と移る先の選び。立てる時の rank と同じ線）の答えを返す。設定の一覧に、今の
   アカウントのほかに移せる先（名指しのときだけ使うアカウントを除く）が無く、ほかのアカウントへの予約（company.move-to）も無ければ、控えも読まずに None
   （1 つのアカウントで使う人には、この仕組みの手間も行も出さない）。移さない訳はログに 1 度だけ残し、使えない予約は外す。
-- note_unmoved・unmoved_since・unmoved_text: 予約した移しができなかった訳を、ログに残し、会話に知らせる（段は wake_check の _move）。予約は人の
+- note_unmoved・unmoved_since・failed_why: 予約した移しができなかった訳を、ログに残し、読む（会話に知らせる段は wake_check の _move、文は movetext.unmoved_text）。予約は人の
   頼みなので、できなければ黙らない（2026-12-31 に、保留のタスクを持つ窓口の予約が、行も知らせも無いまま移らず、持ち主が気づくまで止まった。
   my_notes のタスク ef8fc5）。
 - light: 今が移す費用の安い時か。タスクの区切り（受けたタスクを結果報告し終えたか、タスクが無い）か、文脈が compact の床
@@ -116,8 +116,6 @@ def unmoved_since(got: WakePlan, attrs: deptattrs.Attrs, pos: int) -> str | None
                  and (r.get("name"), r.get("from")) == (attrs.name, attrs.account)), None)
 
 
-def unmoved_text(why: str, kept: bool) -> str:
-    """予約した移しができなかったことを会話に知らせる文。kept は予約がまだ残っているか。"""
-    left = ("予約は残っているので、次のターンの終わりに待ち受けがまた試す" if kept
-            else "予約は外れたので、まだ移すなら --move を打ち直す")
-    return f"{wakenames.UNMOVED}。訳: {why}。{left}。この訳と次の手を、返事の 1〜2 行で持ち主に伝える"
+def failed_why(attrs: deptattrs.Attrs) -> str | None:
+    """属性 company.move-failed（<アカウント>/<移る先>/<受けているタスク>/<訳>）の訳。無ければ None。"""
+    return (attrs.move_failed or "").split("/", 3)[-1] or None
