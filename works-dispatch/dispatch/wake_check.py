@@ -18,6 +18,7 @@ import deptattrs
 import gitx
 import placeattrs
 import wake_handoff
+import wake_move
 from ports import chat, chat_talk
 import wakemark
 import wakenames
@@ -70,6 +71,7 @@ class _Checker:
         # (終わりの印を見た時刻, その時の会話の記録の大きさ)（裏の処理が残って畳むのを待つ間の猶予と、会話が動いたかを測る）
         self.finishing: tuple[float, int] | None = None
         self.settled = False   # 畳むのを待つのをやめたか、--retire を走らせた
+        self.unmoved: tuple[str, bool] | None = None   # 予約した移しができなかった (訳, 予約が残るか)。まだ会話に知らせていない物
 
     def trouble(self, what: str, e: Exception) -> None:
         got, told = self.got, self.told
@@ -114,6 +116,17 @@ class _Checker:
         untied[edges[0][0]] = tries + [ran and ran[1]]   # 走らせられなかった回・落ちた回（None）も数え、次の確かめで回し直す
 
     def check(self) -> Verdict | None:
+        """段を回した答え。予約した移しができなかった訳が在れば、会話に渡す字に添える（渡す字が無ければ、その訳だけで会話を再開させる）。渡せる時を
+        待つ間（HOLD）は持っておき、会話を空にした・畳んだ・起動し直した（end）なら知らせない（訳はログの moved の行に在る）。"""
+        verdict = self._steps()
+        if self.unmoved is None or verdict and verdict[0] != "wake":
+            return verdict
+        (why, kept), self.unmoved = self.unmoved, None
+        if verdict is None:
+            return "wake", wake_move.unmoved_text(why, kept)
+        return "wake", f"（予約した移し〔--move〕ができなかった: {why}）\n{verdict[1]}"
+
+    def _steps(self) -> Verdict | None:
         attrs = self.sight.attrs_of(self.got["cwd"])
         verdict = compact_turn(self.turn, attrs, self.hands) or self._move(attrs)
         if verdict:
@@ -169,23 +182,65 @@ class _Checker:
         return attrs, None
 
     def _move(self, attrs: deptattrs.Attrs) -> Verdict | None:
+        """ほかのアカウントへ移す段（_try_move）。予約が在るのに移せなければ、訳を会話に知らせるよう控える（unmoved。check が渡す）。訳は、移せなかった回が
+        ログに足した moved の行から読む。知らせるのは、予約ごとに初めの 1 度（属性 company.move-failed が空。--move が予約するときに空にする）と、
+        予約が外れた時だけ（打ちかけの字のように訳の字が回ごとに替わっても、ターンの終わりのたびに会話を起動しない）。"""
+        if not wake_move.reserved(attrs):
+            return self._try_move(attrs)
+        got = self.got
+        pos = wakestate.size_of(os.path.join(got["inbox"], wakenames.LOG))
+        verdict = self._try_move(attrs)
+        why = None if verdict else wake_move.unmoved_since(got, attrs, pos)
+        if why:
+            kept = wake_move.reserved(self.sight.attrs_of(got["cwd"]))
+            if not (attrs.move_failed and kept):
+                self.unmoved = why, kept
+        return verdict
+
+    def _note_unmoved(self, why: str) -> None:
+        """予約した移しをしなかった訳をログに残す（wake_move.note_unmoved）。書けなくても待ち受けは続ける。"""
+        try:
+            wake_move.note_unmoved(self.got, self.sight.attrs_of(self.got["cwd"]), why, self.sight.now())
+        except (gitx.GitError, OSError) as e:
+            filex.warn(f"注記: 予約した移しができなかった（{why}）。ログか属性に書けない（{type(e).__name__}: {e}）")
+
+    def _try_move(self, attrs: deptattrs.Attrs) -> Verdict | None:
         """ターンの終わりにほかのアカウントへ移す段（wake_handoff.move_due）。移したら ("end", None)（移った先の会話の待ち受けが、
         タスクと知らせを渡す）、ほかは None。使用率の目安の腕（kind move）は、この会話が出した子のタスクの返事を待つ間は移さない
         （予約・時間帯・選ばない線の腕は、上限や時間帯で止まる前に移すので待たない）。"""
         found = wake_handoff.move_due(self.turn, attrs, self.handoff.key_of)
-        if found and found[2] == wake_handoff.EASY and open_children(self.got, attrs, read=wake_handoff.read_part(self.got)):
+        if isinstance(found, Refused):
+            self._note_unmoved(found.why)
+            return None
+        if not found:
+            return None
+        if found[2] == wake_handoff.EASY and open_children(self.got, attrs, read=wake_handoff.read_part(self.got)):
             return None   # 目安の腕は急がない。子の返事を待つ会話は移さない（起動し直すと、子の返事を受ける会話が居なくなる）
-        if found and self.payload.get("background_tasks"):
-            # 急ぐ移しで、会話が裏の処理を残してターンを終えた。裏の処理は新しい会話へ引き継げず、移すときに会話と一緒に止める。
-            # 終われば知らせで次のターンが始まり、そのターンの終わりの待ち受けが移すので、ターンの終わりから猶予（wakestate.STOP_GRACE）の
-            # 間は待ち、過ぎたら裏の処理ごと止めて移す（--move の側も同じ控えと猶予で止める。movestop.DeptTalk.stop）。2026-12-11 まで
-            # 裏の処理が残る間は移さず、my_notes の部署 1 つは終わらない裏の処理を残して、予約がいつまでも移らなかった
-            idle = wakestate.idle_wait(self.got["inbox"], self.got["place"], self.got["session"])
-            if idle is None:
-                return None   # 会話が動いた（次のターンの終わりの待ち受けが決める）か、控えが無い
-            if self.sight.now() - idle["at"] < wakestate.STOP_GRACE:
-                return wake.HOLD   # 間を置いて見直す
-        return ("end", None) if found and self.runs.restart(self.got, found[0], light=found[1]) else None
+        wait = self._grace()
+        return wait if wait is not _GO else self._restart_away(*found[:2])
+
+    def _grace(self) -> Verdict | _Stage | None:
+        """急ぐ移しの前に、会話が残した裏の処理を待つ段。もう移してよければ _GO、ほかは check の答え。
+        裏の処理は新しい会話へ引き継げず、移すときに会話と一緒に止める。終われば知らせで次のターンが始まり、そのターンの終わりの待ち受けが移すので、
+        ターンの終わりから猶予（wakestate.STOP_GRACE）の間は待ち、過ぎたら裏の処理ごと止めて移す（--move の側も同じ控えと猶予で止める。
+        movestop.DeptTalk.stop）。2026-12-11 まで裏の処理が残る間は移さず、my_notes の部署 1 つは終わらない裏の処理を残して、予約がいつまでも
+        移らなかった。"""
+        if not self.payload.get("background_tasks"):
+            return _GO
+        idle = wakestate.idle_wait(self.got["inbox"], self.got["place"], self.got["session"])
+        if idle is None:
+            return None   # 会話が動いた（次のターンの終わりの待ち受けが決める）か、控えが無い
+        return wake.HOLD if self.sight.now() - idle["at"] < wakestate.STOP_GRACE else _GO   # HOLD なら間を置いて見直す
+
+    def _restart_away(self, key: str, light: bool) -> Verdict | None:
+        """移すコマンドを走らせる段。移したら ("end", None)。予約の移しが訳の行を残さずに終わったら、そのことを残す。"""
+        pos = wakestate.size_of(os.path.join(self.got["inbox"], wakenames.LOG))
+        if self.runs.restart(self.got, key, light=light):
+            return "end", None
+        now = self.sight.attrs_of(self.got["cwd"])
+        if wake_move.reserved(now) and not now.move_failed and wake_move.unmoved_since(self.got, now, pos) is None:
+            self._note_unmoved("移すコマンド（--move --if-changed）が、訳の行を残さずに終わった。出力は受信箱の moves/ に在る")
+        return None
 
     def _unfinished(self, attrs: deptattrs.Attrs, ask: AskId) -> Verdict | None:
         """結果報告していないタスク ask を持つ間の段（渡し直す・回答待ちの輪をほどく）。check の答えを返す。ほかのアカウントへ移すのは、

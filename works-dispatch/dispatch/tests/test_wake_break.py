@@ -19,6 +19,7 @@ from deptattrs import Attrs
 import placeattrs
 import role_hook
 import wake_check
+import wake_compact
 import wake_handoff
 import wake_hook
 import wake_move
@@ -39,6 +40,7 @@ from .wake_cases import ME, accounts_config, busy_reason, Window, HookBase
 from .typed import given, noted, role as role_of, scratch_inbox
 
 if typing.TYPE_CHECKING:
+    from collections.abc import Callable
     from typing import Any
     from porttypes import Payload, Session
     from waketypes import Verdict, WakePlan
@@ -49,7 +51,8 @@ class HookBreak(HookBase):
     """fresh の部署を空にする・起動し直す・区切りの印の扱い。"""
 
     def test_a_parked_ask_keeps_the_conversation_from_being_cleared_or_restarted(self) -> None:
-        # --wait --park の保留が在る間は、空にも起動し直しもしない（保留の答えを返す会話の中身が消える）
+        # --wait --park の保留が在る間は、待ち受けの判断では空にも起動し直しもしない（保留の答えを返す会話の中身が消える）。会話が自分で区切りと
+        # 印した（at_rest）なら、起動し直さなくても /clear で空にするので、起動し直しを止めない
         opus = rolelaunch.launch_key(role_of("担当", model="opus"))
         attrs = self.fresh_dept(launched=rolelaunch.launch_key(None), cleared=None)
         self.put("a1")
@@ -59,7 +62,7 @@ class HookBreak(HookBase):
         self.assertTrue(wake_handoff.must_clear(stop, Attrs.of(attrs)))
         parked = {**attrs, deliver.PARKED: json.dumps([{"id": "c1", "boss": "段取り"}])}
         self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), Attrs.of(parked), key_of=lambda cwd, a: opus))
-        self.assertIsNone(wake_handoff.restart_due(wakestate.Turn(got, stop), Attrs.of(parked), key_of=lambda cwd, a: opus, at_rest=True))
+        self.assertEqual(wake_handoff.restart_due(wakestate.Turn(got, stop), Attrs.of(parked), key_of=lambda cwd, a: opus, at_rest=True), opus)
         self.assertFalse(wake_handoff.must_clear(stop, Attrs.of(parked)))
 
     def test_a_break_clears_the_talk_even_with_a_parked_ask(self) -> None:
@@ -495,7 +498,8 @@ class HookBreak(HookBase):
             check = wake_check.checker(wakestate.Turn(got, stop), keys.Hands(w, lambda: ME),
                                        wake_spawn.Runs(restart=lambda got_, key, light=True: False),
                                        wake_handoff.Handoff(key_of=lambda cwd, a: opus), placeattrs.Sight(now=lambda: 5))
-            self.assertIsNone(check())   # 移せなければ、空にせず、この会話のまま続ける
+            kind, _ = given(check())   # 移せなければ、空にせず、この会話のまま続ける（訳を会話に知らせる）
+            self.assertEqual(kind, "wake")
             # 終わりの印（--done）の在る会話と、ターンの終わりでない始まり（SessionStart）では移さない
             provision.mark(self.place, self.src, {wakenames.FINISHED: "s1"}, self.g)
             self.assertIsNone(wake_handoff.move_due(wakestate.Turn(got, stop), Attrs.of(self.g.worktree_attrs(self.place)),
@@ -506,6 +510,86 @@ class HookBreak(HookBase):
                                                     key_of=lambda cwd, a: opus))
             self.assertEqual(wake_handoff.move_due(wakestate.Turn(got, stop), Attrs.of(self.g.worktree_attrs(self.place)), key_of=lambda cwd, a: opus), (opus, False, "wish"))
         self.assertEqual(w.writes, [])
+
+    def test_a_parked_ask_holds_back_only_the_move_that_can_wait(self) -> None:
+        # 保留のタスクは会話の中身を残すために起動し直しを止めるが、急ぐ移し（人の予約・時間帯・選ばない線）は止めない。止めても、上限か時間帯で
+        # 止まれば移るので、中身は残らない。急がない目安の腕だけを止める
+        opus = rolelaunch.launch_key(role_of("担当", model="opus"))
+        provision.mark(self.place, self.src, {"role": "相談", "name": "社長室", "session": "s1", wakenames.LAUNCHED: opus,
+                                              deliver.PARKED: json.dumps([{"id": "c1", "boss": "段取り"}])}, self.g)
+        turn = wakestate.Turn(self.plan(), {"hook_event_name": "Stop", "session_id": SessionId("s1")})
+        attrs = Attrs.of(self.g.worktree_attrs(self.place))
+        for kind, want in (("wish", (opus, True, "wish")), ("hours", (opus, True, "hours")), ("limit", (opus, True, "limit")), (wake_handoff.EASY, None)):
+            with self.subTest(kind):
+                choice = typing.cast("MoveChoice", {"to": "a2", "kind": kind, "why": ""})
+                self.assertEqual(wake_handoff.move_due(turn, attrs, key_of=lambda cwd, a: opus, judge_of=lambda *_, c=choice: c), want)
+
+    def reserved_turn(self, restart: Callable[[], bool], key: str | None) -> Verdict | None:
+        """予約（a1 から a2 へ）の在る会話の、1 回のターンの終わりの確かめ。restart は移すコマンドの代わり、key は会社の形の今の値（読めなければ None）。"""
+        got = self.plan()
+
+        def reserved(attrs: Attrs) -> MoveChoice | None:
+            return {"to": "a2", "kind": "wish", "why": "予約"} if attrs.move_to else None
+        check = wake_check.checker(wakestate.Turn(got, {"hook_event_name": "Stop", "session_id": SessionId("s1")}), keys.Hands(Window(self.place), lambda: ME),
+                                   wake_spawn.Runs(restart=lambda got_, key_, light=True: restart()),
+                                   wake_handoff.Handoff(key_of=lambda cwd, a: key), placeattrs.Sight(now=lambda: 5))
+        with swap(wake_move, "judge", wake_move.judge)(lambda got_, attrs, *rest: reserved(attrs)):
+            return check()
+
+    def moved_rows(self) -> list[str | None]:
+        return [r.get("detail") for r in deliver.records(self.inbox) if r["kind"] == "moved"]
+
+    def test_a_reservation_that_cannot_move_says_why_once(self) -> None:
+        # 予約は人の頼みなので、移せなければ訳をログに残し、会話に知らせる（黙って残さない）。同じ予約では 1 度だけで、ターンの終わりのたびに会話を
+        # 起動しない。予約し直せば（--move は控えを外す）また知らせる
+        opus = rolelaunch.launch_key(role_of("担当", model="opus"))
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "account": "a1", wakenames.MOVE_TO: "a2",
+                                              wakenames.LAUNCHED: opus}, self.g)
+
+        def never() -> bool:
+            return self.fail("起動し直せない形で、移すコマンドを走らせた")
+        for case, key, restart in (("移す前に止めた（会社の形を読めない）", None, never), ("移すコマンドが訳を残さずに終わった", opus, lambda: False)):
+            with self.subTest(case):
+                provision.mark(self.place, self.src, {wakenames.MOVE_FAILED: None}, self.g)
+                before = len(self.moved_rows())
+                kind, text = given(self.reserved_turn(restart, key))
+                (why,) = self.moved_rows()[before:]
+                self.assertEqual(kind, "wake")
+                self.assertTrue(given(text).startswith(wakenames.UNMOVED))
+                self.assertIn(given(why), given(text))
+                self.assertIsNone(self.reserved_turn(restart, key))
+                self.assertEqual(len(self.moved_rows()), before + 1)
+
+    def test_the_reason_the_move_command_logged_reaches_the_talk(self) -> None:
+        # 移すコマンド（--move --if-changed）が残した訳は、そのまま会話に知らせる。打ちかけの字のように回ごとに替わる訳では重ねて知らせず、予約が
+        # 外れた時はもう 1 度知らせる
+        opus = rolelaunch.launch_key(role_of("担当", model="opus"))
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "account": "a1", wakenames.MOVE_TO: "a2",
+                                              wakenames.LAUNCHED: opus}, self.g)
+
+        def command(why: str, **marks: str | None) -> Callable[[], bool]:
+            def run() -> bool:
+                deliver.log(self.inbox, {"kind": "moved", "at": 5, "name": "割り振り", "path": self.place, "from": "a1", "to": "a2",
+                                         "why": wakenames.EARLY, "status": "failed", "detail": why})
+                provision.mark(self.place, self.src, {wakenames.MOVE_FAILED: why, **marks}, self.g)
+                return False
+            return run
+        self.assertIn("字「あ」", given(given(self.reserved_turn(command("字「あ」"), opus))[1]))
+        self.assertIsNone(self.reserved_turn(command("字「あい」"), opus))
+        self.assertIn("使えない先", given(given(self.reserved_turn(command("使えない先", **{wakenames.MOVE_TO: None}), opus))[1]))
+
+    def test_the_reason_goes_along_with_the_next_ask(self) -> None:
+        # 渡すタスクが在れば、訳はその字の頭に添えて 1 度で渡す
+        opus = rolelaunch.launch_key(role_of("担当", model="opus"))
+        provision.mark(self.place, self.src, {"role": "担当", "name": "割り振り", "session": "s1", "account": "a1", wakenames.MOVE_TO: "a2",
+                                              wakenames.LAUNCHED: opus}, self.g)
+        self.put("a7")
+        kind, text = given(self.reserved_turn(lambda: False, opus))
+        self.assertEqual(kind, "wake")
+        self.assertIn(given(self.moved_rows()[-1]), given(text).splitlines()[0])
+        self.assertIn("a7", given(text).splitlines()[-1])
+        self.assertFalse(wake_compact.sent(text))   # タスクの字は待ち受けの文と数えない（印を外す）
+        self.assertTrue(wake_compact.sent(wake_move.unmoved_text("訳", True)))
 
     def test_a_due_move_waits_out_the_grace_for_background_work_and_then_moves(self) -> None:
         # 裏の処理は新しい会話へ引き継げず、移すときに会話と一緒に止める。急ぐ移し（予約・時間帯・選ばない線）は、裏の処理を

@@ -91,9 +91,12 @@ def _book(command: Command, target: movestop.Target, chosen: str) -> str:
     # ほかのアカウントへは、そのターンの終わりに待ち受けが移す（wake_handoff.move_due。名指さなければ、移す時に空いている
     # 物を選ぶ〔accounts.ANY〕）。今のアカウントを名指したなら、区切り（new の部署は次のタスクを渡す前、ほかは --rest のターンの終わり）
     # で同じアカウントのまま起動し直す
-    target.mark({wakenames.MOVE_TO: (command.a.account or accounts.ANY) if chosen != target.old else chosen}, command.ports)
+    # 前の予約で残した訳の控えは外す（新しい予約が同じ訳で移せなくても、ログと会話に出す。wake_check の _move）
+    target.mark({wakenames.MOVE_TO: (command.a.account or accounts.ANY) if chosen != target.old else chosen,
+                 wakenames.MOVE_FAILED: None, wakenames.MOVE_SKIPPED: None}, command.ports)
     return ("。次の区切り（new の部署は次のタスクを渡す前、ほかはタスクを結果報告した後にその会話で --rest を打ったターンの終わり）で"
-            "起動し直すよう印した" if chosen == target.old else "。そのターンの終わりに移すよう予約した") + f"（属性 company.{wakenames.MOVE_TO}）"
+            "起動し直すよう印した" if chosen == target.old else "。そのターンの終わりに移すよう予約した。裏の処理が残っていれば、それが終わるか "
+            f"{wakestate.STOP_GRACE // 60} 分たってから移る") + f"（属性 company.{wakenames.MOVE_TO}）"
 
 
 def relaunch(command: Command, survey: Survey, target: movestop.Target, order: Order) -> int:

@@ -610,7 +610,7 @@ depends_on = ["config", "deptattrs", "gitx", "kit", "nodes.deliver", "nodes.keys
 # wake_move は wake_compact の文脈の長さ（context_of）を読み、wake_handoff が wake_move を読む（タスク 1abaa4）
 [[modules]]
 path = "wake_move"
-depends_on = ["config", "deptattrs", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "ports", "wake_compact", "wakenames", "vendor.multi_account_lib"]
+depends_on = ["config", "deptattrs", "gitx", "nodes.accounts", "nodes.deliver", "nodes.provision", "nodes.wake", "ports", "wake_compact", "wakenames", "vendor.multi_account_lib"]
 
 [[modules]]
 path = "wake_handoff"
@@ -661,7 +661,7 @@ depends_on = ["gitx", "nodes.clean", "nodes.provision", "ports"]
 
 [[modules]]
 path = "wake_check"
-depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "nodes.wake", "placeattrs", "ports", "wake_compact", "wake_handoff", "wake_knot", "wake_spawn", "wake_window", "wakemark", "wakenames", "wakequeue", "wakestate", "installed"]
+depends_on = ["deptattrs", "kit", "gitx", "nodes.deliver", "nodes.keys", "nodes.provision", "nodes.wake", "placeattrs", "ports", "wake_compact", "wake_handoff", "wake_knot", "wake_move", "wake_spawn", "wake_window", "wakemark", "wakenames", "wakequeue", "wakestate", "installed"]
 
 [[modules]]
 path = "shaperole"
