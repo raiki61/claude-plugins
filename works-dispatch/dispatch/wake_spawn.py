@@ -155,8 +155,9 @@ def restart_first(got: WakePlan, key: str, light: bool = True, spawner: Spawner 
         if not replaced:
             wakemark.touch_mark(got["inbox"], got["place"])
         clock.pause(wake.POLL)
-    if not placeattrs.read(got["cwd"]).restarting:
-        return True   # --move が前の会話を止めた
+    mark = placeattrs.read(got["cwd"]).restarting
+    if not mark or mark != got["session"]:
+        return True   # --move が前の会話を止めた（別の会話の id なら、起動し直した会話の回の印なので触らない）
     # 今は起動し直さない（ターンの途中・打ちかけの字）で終わったなら、今の値を残さない（次の区切りで試し直す）
     later = proc is not None and proc.poll() == wakenames.NOT_NOW
     provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: None, **({} if later else {wakenames.RESTART_KEPT: key})}, gitx)

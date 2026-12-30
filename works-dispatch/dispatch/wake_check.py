@@ -196,7 +196,7 @@ class _Checker:
             now = self.sight.attrs_of(got["cwd"])
             kept, why = wake_move.reserved(now), wake_move.unmoved_since(got, attrs, pos)
             if kept:
-                why = None if now.move_told else why or wake_move.failed_why(now)
+                why = None if now.move_told or now.restarting else why or wake_move.failed_why(now)   # 起動し直しが走る間は会話を起動しない
             self.unmoved = (why, kept) if why else self.unmoved
         return verdict
 
