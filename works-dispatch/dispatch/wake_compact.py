@@ -84,9 +84,9 @@ CONSULT_TEXT = ("keepalive ping, and a good time to compact. Use no tools. Reply
 
 
 def sent(text: str | None) -> bool:
-    """文が、待ち受けの送る文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ・予約した移しができなかった知らせ）のどれかを含むか。人の文で始まったターンと
+    """文が、待ち受けの送る文（keepalive・compact の焦点の問い・一時の置き場の大きさの知らせ）のどれかを含むか。人の文で始まったターンと
     分けるのに使う（asyncRewake の文は「Stop hook blocking error from command ...: 」などで包まれて届くので、含むかで見る）。"""
-    return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT, tmproom.HEAD, wakenames.UNMOVED))
+    return any(t in (text or "") for t in (rolelaunch.KEEPALIVE_TEXT, CONSULT_TEXT, tmproom.HEAD))
 
 
 END_SKIP = "end"   # 終わり際の skip の訳（CONSULT_TEXT の skip: end）

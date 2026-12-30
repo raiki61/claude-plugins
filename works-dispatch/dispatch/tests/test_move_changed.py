@@ -11,8 +11,7 @@ import movelaunch
 import movetext
 import rolelaunch
 import wakenames
-import wakestate
-from nodes import accounts, deliver, provision, wake
+from nodes import accounts, deliver, provision
 from .portstubs import swap, swap_start
 from .move_cases import MoveWorld
 from .typed import given
@@ -210,14 +209,13 @@ class MoveIfChanged(MoveWorld):
         # 手で打った --move がターンの途中で止まったら、断らずに予約し、そのターンの終わりの --if-changed が移す。名指さなければ、移す時に
         # 空いている物を選ぶ（accounts.ANY）
         self.changed_world(rolelaunch.launch_key(role_of("調べ役", model="opus")))
-        provision.mark(self.place, self.src, {"account": "a1", wakenames.MOVE_FAILED: "a1/a2/-/前の予約の訳"}, self.g)
+        provision.mark(self.place, self.src, {"account": "a1"}, self.g)
         h = self.ports.term
         h.agent = lambda target: {"agent": "claude", "agent_status": "working"}
         rc, out = self.main(self.src, "--move", "調べ")
         self.assertEqual(rc, movelaunch.NOT_NOW, out)
         self.assertIn("そのターンの終わりに移すよう予約した", out)
         self.assertEqual(self.g.worktree_attrs(self.place)[wakenames.MOVE_TO], accounts.ANY)
-        self.assertNotIn(wakenames.MOVE_FAILED, self.g.worktree_attrs(self.place))   # 新しい予約の訳は、前と同じでもまた出す
         rc, out = self.main(self.src, "--move", "調べ", "--account", "a2")
         self.assertEqual(rc, movelaunch.NOT_NOW, out)
         self.assertIn("そのターンの終わりに移すよう予約した", out)

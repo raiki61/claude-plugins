@@ -265,53 +265,44 @@ def lag_note(got: WakePlan, attrs: deptattrs.Attrs, count: Callable[[str], MainL
     return said + f"{main} に入った直しが要るなら、裏の処理が終わってから、この会話で git merge --ff-only origin/{main} を打って進める"
 
 
-def held_back(turn: Turn, attrs: deptattrs.Attrs, urgent: bool = False, at_rest: bool = False) -> str | None:
-    """起動し直さない訳か None（restart_due と move_due の共通の確かめ）。どの起動し直しも止めるのは、会話の id も裏の会話の id も無い・この会話の
-    起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が
-    2 つ立ちうる）・部署の作業場がブランチに居ないか、元の clone がそのブランチを開いている（provision.task_blockers。--move が移さない）、の 3 つ。
-    会話の中身と裏の処理を守るために止めるのは次の 2 つで、守れる時だけ効く。
-    - 保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）: 急ぐ移し（urgent。人の予約・時間帯・選ばない線）は
-      止めない。人が頼んだ移しか、待っても上限か時間帯で止まって --move --if-limited が移すので、止めても中身は残らない。区切り（at_rest。会話が
-      --rest を打ったターンの終わり）も止めない。止めても /clear で空にする。新しい会話は、保留のタスクの一覧と返し方を始まりに受ける（role_hook.parked_text）。
-    - 裏の処理が残る: 急ぐ移しは止めない（猶予を wake_check の _move が測る）。"""
+def restartable(turn: Turn, attrs: deptattrs.Attrs, background_ok: bool = False) -> bool:
+    """起動し直せる形か（restart_due と move_due の共通の確かめ）。裏の処理が残る（background_ok なら数えない。急ぐ移しは、裏の処理の
+    猶予を wake_check の _move が測る）・会話の id も裏の会話の id も無い・この会話の起動し直しが
+    もう走っている（company.restarting がこの会話の id。人が打って待ち受けが替わった後など。2 本走らせると同じ部署の会話が 2 つ立ちうる）・
+    保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）・部署の作業場がブランチに居ないか、元の clone が
+    そのブランチを開いている（provision.task_blockers。--move が移さない）ときは偽。"""
     got = turn.got
-    if attrs.parked and not (urgent or at_rest):
-        return "回答待ちのまま保留にしたタスクが在る"
-    if turn.payload.get("background_tasks") and not urgent:
-        return "裏の処理が残っている"
-    if not (attrs.job or attrs.session):
-        return "会話の id が分からない（属性 company.session と company.job が空）"
-    if attrs.restarting == got["session"]:
-        return "この会話の起動し直しがもう走っている"
+    if (attrs.parked or (turn.payload.get("background_tasks") and not background_ok) or not (attrs.job or attrs.session)
+            or attrs.restarting == got["session"]):
+        return False
     # --task と同じ道で起動し直せない部署（ブランチの決まらない部署・元の clone がそのブランチを開いている）は、--move を走らせて断られる
     # のをターンの終わりのたびに繰り返さない。窓口は起動し直せない訳を持たないので git を読まない。元の clone のブランチは herdr を
     # 読まずに git で見る（--move の前の確かめは herdr の worktree の並びで同じ形を見る）
     common = gitx.common_dir(got["cwd"])
     if provision.desk_seat(got["place"], common, attrs):
-        return None
+        return True
     root = gitx.root_of(common) if common else None
     source: list[Place] = [{"path": root, "linked": False, "branch": gitx.branch(root), "workspace": None, "prunable": False}] if root else []
-    return provision.task_blockers(gitx.branch(got["cwd"]), source)
+    return not provision.task_blockers(gitx.branch(got["cwd"]), source)
 
 
 EASY: typing.Final = "move"   # accounts.early の腕のうち、移す費用の安い時だけ移す急がない物（使用率の目安）。ほかの移す腕（wish・hours・limit）は急ぐ
 
 
-def move_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launch_key, judge_of: JudgeOf | None = None, light_of: LightOf | None = None) -> tuple[str, bool, str] | Refused | None:
+def move_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launch_key, judge_of: JudgeOf | None = None, light_of: LightOf | None = None) -> tuple[str, bool, str] | None:
     """ターンの終わり（Stop）に、区切りを待たずにほかのアカウントへ移すか（wake_check の移す段）。移すなら (会社の形の今の値
-    〔rolelaunch.launch_key の字〕, 移す費用の安い時か, accounts.early の腕の種類)、予約（wake_move.reserved）が在るのに移す前に止めたらその訳（Refused。
-    _move がログと会話に出す）、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
+    〔rolelaunch.launch_key の字〕, 移す費用の安い時か, accounts.early の腕の種類)、ほかは None。腕と移る先は wake_move.judge（accounts.early）が決める:
     予約（company.move-to が今と違うアカウント）・使える時間帯の終わる手前・選ばない線（limit_percent）はいつでも、使用率の目安
     （move_early_percent）は移す費用の安い時（wake_move.light）だけ移す。文脈の長さを読むのは、目安の腕が移すと答え、タスクの区切り
     （wake_move.boundary）でもないときだけ。ほかの腕では区切りかだけを返し、--if-changed は区切りでなければ --mid-task で決め直す
-    （控えを取り直して目安の腕だけが残ったとき、タスクの途中の会話を移さない）。終わりの印（company.finished。--retire が畳む）が在るとき・この会話の起動し直しがもう走っているとき（結末はその回が出す）・起動し直さない訳（held_back）が在るときは移さない。
-    裏の処理か保留のタスクが在っても、予約・時間帯・選ばない線の腕（急ぐ移し）は移す答えを返す（裏の処理の猶予を待つのは wake_check の _move）。
-    急がない目安の腕（EASY）は、裏の処理を止めてまでも、保留の答えを返す会話の中身を消してまでも移さない。
+    （控えを取り直して目安の腕だけが残ったとき、タスクの途中の会話を移さない）。終わりの印（company.finished。--retire が畳む）が在るときと、起動し直せない形（restartable）は移さない。
+    裏の処理が残っても、予約・時間帯・選ばない線の腕（急ぐ移し）は移す答えを返す（猶予を待つのは wake_check の _move）。急がない目安の腕
+    （EASY）は、裏の処理を止めてまで移さない。
     今のアカウントのまま起動し直す名指し（company.move-to が今のアカウント）は、ここでは扱わない（区切りまで待つ。restart_due）。"""
     got, payload = turn.got, turn.payload
     judge_of = judge_of or wake_move.judge
     light_of = light_of or wake_move.light
-    if chat.event(payload) != "Stop" or attrs.finished or attrs.restarting == got["session"]:
+    if chat.event(payload) != "Stop" or attrs.finished:
         return None
     try:
         got_, cheap = judge_of(got, attrs, True), wake_move.boundary(attrs)
@@ -319,16 +310,13 @@ def move_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launc
             cheap = light_of(payload, attrs)
             if not cheap:
                 got_ = judge_of(got, attrs, False)
-        if not (got_ and got_["to"] and got_["to"] != attrs.account):
-            return None   # 移す訳か移る先が無い（使えない予約の訳は judge がログに残す）
-        # 起動し直さない訳（git を読む）は、移す先が決まってから見る（1 つのアカウントで使う人には、ターンの終わりごとに git も読まない）
-        why = held_back(turn, attrs, urgent=got_["kind"] != EASY)
-        key = None if why else key_of(got["cwd"], attrs)
-    except Exception as e:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）
-        return Refused(f"移すかを決められない（{type(e).__name__}: {e}）") if wake_move.reserved(attrs) else None
-    if key:
-        return key, cheap, got_["kind"]
-    return Refused(why or "会社の形を読めない（役が無いか、読めない所がある）") if wake_move.reserved(attrs) else None
+        # 起動し直せる形か（git を読む）は、移す先が決まってから見る（1 つのアカウントで使う人には、ターンの終わりごとに git も読まない）
+        if not (got_ and got_["to"] and got_["to"] != attrs.account) or not restartable(turn, attrs, got_["kind"] != EASY):
+            return None
+        key = key_of(got["cwd"], attrs)
+    except Exception:  # 設定・控え・会社の形を読めなければ移さない（タスクと知らせは今の会話で受ける）
+        return None
+    return (key, cheap, got_["kind"]) if key else None
 
 
 def restart_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.launch_key, at_rest: bool = False, early_of: Callable[[WakePlan, deptattrs.Attrs], bool] = early_due) -> str | None:
@@ -338,11 +326,11 @@ def restart_due(turn: Turn, attrs: deptattrs.Attrs, key_of: KeyOf = roleshape.la
     ほかのアカウントへ早めに移すとき（early_of。early_due）は起動し直す（上限に当たってから移ると、ターンの途中で切られて作業が消える）。
     （at_rest でなければ）順番待ちが空・今の値が起動したとき（company.launched）か、前に起動し直さなかった値（company.restart-kept）と
     同じ・会社の形を読めない・裏の処理が残る・この会話の起動し直しがもう走っている（company.restarting がこの会話の id。人が打って待ち受けが
-    替わった後など）・会話の id が無い・（at_rest でなければ）保留のタスクが在る・部署の作業場から --task の道で起動し直せない（この 5 つは held_back）ときは起動し直さない。"""
+    替わった後など）・会話の id が無い・保留のタスクが在る・部署の作業場から --task の道で起動し直せない（この 5 つは restartable）ときは起動し直さない。"""
     got = turn.got
     if not at_rest and (attrs.fresh != role.FRESH or not wakequeue.queued(got["inbox"], got["place"])):
         return None
-    if held_back(turn, attrs, at_rest=at_rest):
+    if not restartable(turn, attrs):
         return None
     try:
         key = key_of(got["cwd"], attrs)
@@ -365,7 +353,7 @@ def park_waiting(got: WakePlan, attrs: deptattrs.Attrs, now: Callable[[], float]
     回答待ちでなければ、印だけを合わせて None
     （check は HOLD を返し、待ち受けが間を置いて試し直す。一度しくじったまま渡さずに黙って待ち続けない）。
     回答待ちのまま次を渡さないと、タスクの本文で日付まで待つと決めたタスクの後ろに、ほかのタスクが何日も積まれた（2026-10-31 から 4 日、
-    my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは次のタスクのために会話を空にも起動し直しもしないので（must_clear・held_back）、
+    my_notes の業務改革。タスク番号 481ed4）。保留のタスクが在る間、待ち受けは会話を空にも起動し直しもしないので（must_clear・restart_due）、
     答えを返す会話の中身は残る。回答待ちのタスクは A2A の input-required に当たり、ほかのタスクを止めない。"""
     why = attrs.waiting_why or "回答待ち"
     here = receiver(got)
