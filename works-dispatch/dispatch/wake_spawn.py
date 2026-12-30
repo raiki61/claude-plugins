@@ -131,7 +131,8 @@ def restart_first(got: WakePlan, key: str, light: bool = True, spawner: Spawner 
     True（新しい会話の待ち受けがタスクを渡す）。止めずに終わったら（起動し直さない・起動できない）、印を外して今の値を
     company.restart-kept に残し、False（この会話にタスクを渡す。前の model・effort のまま受ける）。--move が今は起動し直さない
     （wakenames.NOT_NOW。ターンの途中・打ちかけの字）で終わったときは今の値を残さない（次の区切りでまた試す）。待つ間も印の更新の時刻を進め、
-    会話の処理が替わる（止められた）か待ち受けが替わったら True（clock の親の処理で見る）。detached の殻で走らせた（spawner）ときは、
+    会話の処理が替わったら（止められた。clock の親の処理で見る）True。人が打って待ち受けが替わっても、--move が終わるまで残り、止めずに終わったなら
+    company.restarting を外してから True（この待ち受けは終わる。外す者が居ないと、この会話は二度と起動し直されない）。detached の殻で走らせた（spawner）ときは、
     殻の書く終わりの値のファイルで終わりを見る（--move は前の会話を止めても走り続け、起動し直すか、起動できなければ訳をログに書く）。
     light が偽（区切りでなく文脈も長い、ターンの終わりの移す段）なら --mid-task を付ける。"""
     attrs = placeattrs.read(got["cwd"])
@@ -146,17 +147,21 @@ def restart_first(got: WakePlan, key: str, light: bool = True, spawner: Spawner 
         _, proc = spawner.run_logged(argv, os.path.join(got["inbox"], MOVES), name, got["cwd"])
     except OSError:
         proc = None
+    replaced = False
     while proc is not None and proc.poll() is None:
-        if clock.parent() != got["owner"] or (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token:
+        if clock.parent() != got["owner"]:
             return True
-        wakemark.touch_mark(got["inbox"], got["place"])
+        replaced = replaced or (wakemark.read_mark(got["inbox"], got["place"]) or {}).get("token") != token
+        if not replaced:
+            wakemark.touch_mark(got["inbox"], got["place"])
         clock.pause(wake.POLL)
-    if not placeattrs.read(got["cwd"]).restarting:
-        return True   # --move が前の会話を止めた
+    mark = placeattrs.read(got["cwd"]).restarting
+    if not mark or mark != got["session"]:
+        return True   # --move が前の会話を止めた（別の会話の id なら、起動し直した会話の回の印なので触らない）
     # 今は起動し直さない（ターンの途中・打ちかけの字）で終わったなら、今の値を残さない（次の区切りで試し直す）
     later = proc is not None and proc.poll() == wakenames.NOT_NOW
     provision.mark(got["cwd"], got["root"], {wakenames.RESTARTING: None, **({} if later else {wakenames.RESTART_KEPT: key})}, gitx)
-    return False
+    return replaced
 
 
 @dataclasses.dataclass(frozen=True)

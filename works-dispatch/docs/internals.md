@@ -158,6 +158,8 @@
 
 ### 待ち受けのモジュール
 
+言葉: 部署は、作業ごとの git worktree（作業場）と、そこで働く Claude Code の裏の会話の組。always の部署は、会社の形（`.claude/company.toml`）の受け持ちに `lifetime = "always"` と書いた、タスクが終わっても畳まずに同じ作業場を使い続ける部署（属性 `company.lifecycle` が `persistent`）。渡す字は、待ち受けが会話を再開させるときに会話へ渡す文（次のタスクや知らせ）。
+
 待ち受けのフック `dispatch/wake_hook.py`（会話のターンの終わりに走り、タスクや知らせを待って会話を再開させる）は、次のモジュールに分けた（初めの 8 本はタスク 4f1797。`wake_hook.py` の分割の作業の番号）。keepalive は、プロンプトキャッシュが切れる前にフックが送る短い一言で、キャッシュを保つ。compact は、Claude Code の `/compact`（会話を要約して縮める）。`wake_hook.py` には、待つ会話を決める回（`plan`）・人の文とターンの終わりの印の外し（`resume_from_wait`・`ended_well`・`pause_here`）・入口（`main`）が残る。
 
 これらのモジュールは、いつも一緒に渡る引数を次の値にまとめて受け渡す。引数を足すときは、関数の引数でなく、その物を持つ値に足す。
@@ -178,8 +180,8 @@
 - `dispatch/wake_spawn.py`: dispatch.py のコマンドを会話から切り離して走らせる回。終わった部署の会話と作業場を片付ける `--retire`（`retire_later`）・回答待ちの輪（部署どうしが互いの返事を待って順番待ちが動かない状態）をほどく `--take`（`untie`）・起動し直す `--move --if-changed`（`restart_first`）。走らせ方と出力の置き場（`Spawner.run_logged`・`RETIRES`・`TAKES`・`MOVES`）が同じなので 1 本にまとめた。
 - `dispatch/wake_vacant.py`: 席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話に張る待ち受け。席が空いたかを見分けて plan を作り（`vacant_plan`）、窓口宛ての物が届いたら席に付く手を知らせる（`watch_vacant`・`VACANT_NOTE`）。タスクも知らせも渡さない。
 - `dispatch/wake_move.py`: ターンの終わりにほかのアカウントへ移すかの判断（`judge`。使用率の控えを取り直さずに読み、`nodes/accounts.py` の `early` に聞く。設定の一覧に移せる先が無ければ何も読まない）と、移す費用の安い時の見分け（`light`。タスクの区切りか、文脈が `COMPACT_FLOOR` より短い）。腕と線の決まりは `skills/dispatch/references/move.md` の「使用上限に当たる前に移すとき」。
-- `dispatch/wake_handoff.py`: 順番待ちの次のタスクを渡す前と、会話を空にする前にする確かめと準備。起動したばかりの裏の会話を待つ（`unready`）・渡した字が届かなかったときの渡し直し（`unseen`・`again_text`）・空にするか（`must_clear`）・起動し直すか（`restart_due`・`early_due`）・ターンの終わりにほかのアカウントへ移すか（`move_due`。起動し直せる形かの確かめ `restartable` は `restart_due` と共通）・always の部署の作業場を進める（`follow_main`・`adopt_batch`・`lag_note`）・回答待ちのタスクを保留にする（`park_waiting`）・タスクを取る（`claim_item`）。ログを待ち受けが読み終えた所までで読む `read_part` は、`wake_check.py` も呼ぶ。
-- `dispatch/wake_check.py`: ターンの終わりの確かめ（`wake.watch` の check）。`checker` が返す check は、compact の区切り・回答待ちの保留・ほかのアカウントへ移す・結果報告していないタスク・畳む・作業場を進める・空にする・区切り・起動し直す・取る・渡す、の段（`_Checker`）を順に回す。
+- `dispatch/wake_handoff.py`: 順番待ちの次のタスクを渡す前と、会話を空にする前にする確かめと準備。起動したばかりの裏の会話を待つ（`unready`）・渡した字が届かなかったときの渡し直し（`unseen`・`again_text`）・空にするか（`must_clear`）・起動し直すか（`restart_due`・`early_due`）・ターンの終わりにほかのアカウントへ移すか（`move_due`。起動し直さない訳を返す `held_back` は `restart_due` と共通）・always の部署が次のタスクを受ける前に、その作業場のブランチを origin のメインブランチの先頭まで進める（`follow_main`・`adopt_batch`・`lag_note`）・回答待ちのタスクを保留にする（`park_waiting`）・タスクを取る（`claim_item`）。ログを待ち受けが読み終えた所までで読む `read_part` は、`wake_check.py` も呼ぶ。
+- `dispatch/wake_check.py`: ターンの終わりの確かめ（`wake.watch` の check）。`checker` が返す check は、compact の区切り・回答待ちの保留・ほかのアカウントへ移す・結果報告していないタスク・畳む・作業場を進める・空にする・区切り・起動し直す・取る・渡す、の段（`_Checker`）を順に回す。予約（属性 `company.move-to`）の在る会話を移せなければ、訳をログの `moved` の行に残し（`wake_move.note_unmoved`）、会話に渡す字に添える（渡す字が無ければ、その訳だけで会話を起動する）。
 - `dispatch/wake_warm.py`: keepalive の時計 `Warm`（`warm_for` が作る）と、止まる前の差し戻しを遅れて送る口 `Late`（`late_for` が作る）。どちらも `wake.watch` の idle に渡す。送るかの元になる仕事の並び（`work_of`・`work_unwanted`）もここに置く。
 - `dispatch/wake_room.py`: 会話の一時の置き場が大きくなりすぎたら、その会話に知らせる口 `Room`（`room_for` が作る）。これも `wake.watch` の idle に渡す。測り方・線・文は共有の部品 `dispatch/tmproom.py`。動きは `skills/dispatch/references/clean.md` の「一時の置き場の大きさの知らせ」。
 

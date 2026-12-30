@@ -119,3 +119,10 @@ def shells_said(shells: StoppedShells | None) -> str:
         said += (f" 前の会話の裏の処理が、止められずに同じ作業場で動いている（処理の組 {'・'.join(map(str, left))}。"
                  "`ps -A -o pgid,pid,etime,command` で見える）。終わるのを確かめるまで、同じ処理を走らせず、同じファイルに書かない。")
     return said
+
+
+def unmoved_text(why: str, kept: bool) -> str:
+    """予約した移しができなかったことを会話に知らせる文。kept は予約がまだ残っているか。"""
+    left = ("予約は残っているので、次のターンの終わりに待ち受けがまた試す" if kept
+            else "予約は外れたので、まだ移すなら --move を打ち直す")
+    return f"{wakenames.UNMOVED}。訳: {why}。{left}。この訳と次の手を、返事の 1〜2 行で持ち主に伝える"
