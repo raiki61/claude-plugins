@@ -382,7 +382,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 root = pathlib.Path(sys.argv[1])
 # 特定プロジェクト由来の名前が観点側に残ると、そのリポジトリでしか意味を持たない写しになる。
-banned = re.compile(r"FastAPI|next-intl|example_kit|DeepAgents|asyncio_mode|example-app")
+banned = re.compile(r"FastAPI|next-intl|DeepAgents|asyncio_mode")
 hits = []
 for f in [*(root/"convergence-loops").glob("*.md"), *(root/"convergence-loops/commands").glob("*.md"), *(root/"convergence-loops/skills").rglob("*.md"), *(root/"convergence-loops/agents").glob("*.md"), *(root/"convergence-loops/docs").glob("*.md")]:
     for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):

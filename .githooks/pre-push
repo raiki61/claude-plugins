@@ -1,20 +1,31 @@
 #!/usr/bin/env bash
-# main への push の前に、push する commit で軽い検査（scripts/light-check.sh）を回し、落ちれば push を止める。
-# --land を通さない急ぎの直接の push でも、軽い検査を飛ばせないようにするため（2026-10-20、タスク 2ee37b。中身は scripts/light-check.sh の頭）。
+# どのブランチの push でも公開しない語の検査（scripts/push-words.sh）を回し、main への push では、push する commit で
+# 軽い検査（scripts/light-check.sh）も回す。どちらかが落ちれば push を止める。main で軽い検査を回すのは、
+# --land を通さない急ぎの直接の push でも飛ばせないようにするため（2026-10-20、タスク 2ee37b。中身は scripts/light-check.sh の頭）。
 # 効く範囲: core.hooksPath を .githooks にした clone から、このファイルを持つ作業ツリーで、--no-verify を付けずに打った push。
 # --no-verify と GitHub の画面での変更は止めない（サーバの側で止めない訳は scripts/light-check.sh の頭）。
 # 入れ方: git config core.hooksPath .githooks（clone に 1 度。worktree は設定を共有する。--land のゲートの light-check.sh が空なら書く）。
 # 同じ tree で緑の印（共通の git の場所の light-check-ok/<tree>）が有れば回し直さない（commit のメッセージを見る scripts/commit-body.sh だけは回す）。検査は、push する commit を一時の worktree に出して回す
-# （今の作業ツリーが push する commit そのもので、変更が無ければその場で回す）。main 以外のブランチと、ブランチを消す push は見ない。
+# （今の作業ツリーが push する commit そのもので、変更が無ければその場で回す）。main 以外のブランチは公開しない語だけを見て、ブランチを消す push は何も見ない。
 set -uo pipefail
 mark="$(git rev-parse --path-format=absolute --git-common-dir)/light-check-ok"
 # git は linked worktree で打った push のフックに GIT_DIR（その worktree の git の場所）を渡す（2026-10-20 に実測）。残すと、
 # 一時の worktree の検査の git ls-files が、push する commit でなく push を打った worktree の index を読む。場所は cwd から引き直させる
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 rc=0
+words=
 while read -r _lref lsha rref _rsha; do
-    [ "$rref" = refs/heads/main ] || continue
     [[ "$lsha" =~ [^0] ]] || continue
+    # どのブランチの push でも（出した時点で公開されるので）、公開しない語を止める
+    pw="$(git rev-parse --show-toplevel)/scripts/push-words.sh"
+    if [ -f "$pw" ]; then
+        pw_rc=0
+        bash "$pw" "$lsha" "$2" "$rref" </dev/null >&2 || pw_rc=$?
+        [ "$pw_rc" = 0 ] || rc=1
+        [ "$pw_rc" != 1 ] || words=found
+        [ "$pw_rc" -le 1 ] || words=unknown
+    fi
+    [ "$rref" = refs/heads/main ] || continue
     tree=$(git rev-parse "$lsha^{tree}") || { rc=1; continue; }
     if [ -e "$mark/$tree" ]; then
         # 印は tree を鍵にするので、tree を変えずに commit のメッセージだけを書き換えた push を見られない。メッセージを見る検査
@@ -41,5 +52,11 @@ while read -r _lref lsha rref _rsha; do
         rm -rf "$tmp"
     fi
 done
-[ "$rc" = 0 ] || echo "pre-push: 軽い検査が赤なので main へ push しない（直して commit してから push し直す）" >&2
+if [ "$words" = unknown ]; then
+    echo "pre-push: 公開しない語の検査（scripts/push-words.sh）が調べられずに終わったので push しない（上の行の訳を直してから push し直す）" >&2
+elif [ "$words" = found ]; then
+    echo "pre-push: 公開しない語の検査（scripts/push-words.sh）で止めた。後の commit で消しても履歴に残るので、入れた commit を直してから push し直す" >&2
+elif [ "$rc" != 0 ]; then
+    echo "pre-push: 軽い検査が赤なので main へ push しない（直して commit してから push し直す）" >&2
+fi
 exit "$rc"

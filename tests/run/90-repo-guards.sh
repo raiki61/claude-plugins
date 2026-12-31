@@ -215,6 +215,45 @@ git push -q origin "$fixed:refs/heads/main" 2>/dev/null || { echo "linked worktr
 cd / && rm -rf "$t"
 echo PRE_PUSH_OK
 PREPUSH
+# **どのブランチの push でも、公開しない語（リポジトリの外の一覧。scripts/push-words.sh）を含む commit を出さないこと。**
+# 止める: メッセージ・足した行・パス（空のファイルとバイナリも）・ref の名前・後の commit で消した語・merge の中で足した語・push 先にもう無い履歴・読めない一覧。
+# 通す: 語の無い commit・公開済みの語を消す commit・公開済みの語を持つブランチの merge・一覧の無い機械
+expect_output 0 "PUSH_WORDS_OK" "push の前のフックが、公開しない語を含む commit をどのブランチにも出さない" \
+    bash -s -- "$ROOT" <<'PUSHWORDS'
+set -u
+root=$1; t=$(mktemp -d); cd "$t" || exit 1
+export XDG_CONFIG_HOME="$t/config"; list="$t/config/claude-plugins/push-words.txt"; mkdir -p "${list%/*}"
+git init -q --bare remote.git && git init -q work && cd work || exit 1
+git config user.email t@example.com; git config user.name t; git config core.hooksPath .githooks; git config core.autocrlf false
+git checkout -q -b base && mkdir -p .githooks scripts && cp "$root/.githooks/pre-push" .githooks/ && cp "$root/scripts/push-words.sh" scripts/
+echo "old secretword" > old && git add -A && git commit -qm base && git remote add origin ../remote.git
+push() { git push -q origin "HEAD:refs/heads/${1:-side}" 2> "$t/err"; }
+passes() { push "${2:-}" || { echo "止めた: $1"; cat "$t/err"; exit 1; }; }
+stops() { push "${3:-}" && { echo "通した: $1"; exit 1; }; grep -qF "$2" "$t/err" || { echo "別の訳で止まった: $1"; cat "$t/err"; exit 1; }; }
+fresh() { git checkout -q -B try origin/side; }
+save() { git add -A && git commit -qm "$1"; }
+passes "一覧の無い機械"
+printf '# 語\r\n\r\nsecretword\r\nin[0-9]+ternal\n' > "$list"
+fresh; echo a > a; save "ふつうの変更"; passes "語の無い commit"
+git checkout -q -b topic; echo t > t; save "topic"
+fresh; git rm -q old; save "消す"; passes "公開済みの語を消す commit"
+fresh; git commit -q --allow-empty -m "SecretWord の話"; stops "メッセージの語" "メッセージか作者に"
+fresh; echo "x in12ternal y" > b; save "b"; stops "足した行の語" "足した行に"
+git rm -q b; save "b を消す"; stops "途中の commit に残る語" "足した行に"
+fresh; : > secretword.txt; save "c"; stops "空のファイルのパスの語" "ファイルのパスに"
+fresh; printf 'a\0b' > secretword.bin; save "c"; stops "バイナリのパスの語" "ファイルのパスに"
+fresh; echo r > r; save "r"; stops "ref の名前の語" "ref の名前に" secretword-branch
+git checkout -q base; echo "secretword again" > public; save "公開済みの語"; git push -q --no-verify origin HEAD:refs/heads/public
+git checkout -q topic; git merge -q --no-edit base; passes "公開済みの語を持つブランチの merge" topic
+echo m > m; save "m"; git checkout -q -b other topic~1; echo o > o; save "o"; git merge -q --no-commit topic
+echo "secretword in merge" > o; git add -A; git commit -qm "merge"; stops "merge の中で足した語" "足した行に" topic
+# push 先が作り直されて、手元の写し（refs/remotes）だけに前の履歴が残る clone
+git -C "$t" init -q --bare again.git; git remote set-url origin ../again.git
+git checkout -q -B stale origin/public; echo s > s; save "s"; stops "push 先にもう無い履歴" "足した行に"
+echo '(' > "$list"; stops "読めない一覧" "grep が読めない"
+cd / && rm -rf "$t"
+echo PUSH_WORDS_OK
+PUSHWORDS
 # 共有の認証の部品のうち、アカウントの OAuth トークンを探す口（account_token）と、トークンの期限の近さ・認証の失敗の形の見分け。Keychain と資格情報のファイルは偽物
 expect_output 0 "OK" "共有の認証の部品: アカウントのトークンを、作った項目・Claude Code の項目・資格情報のファイルの順に探す。期限の近さと認証の失敗の形を見分ける" \
     "$PY_BIN" -B "$ROOT/tests/claude-auth-suite.py"
