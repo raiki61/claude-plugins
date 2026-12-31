@@ -13,7 +13,7 @@ from kit import filex
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import SessionId
-    from talktypes import Content, TalkRow
+    from talktypes import Attachment, Content, TalkRow
     from collections.abc import Callable, Iterable, Iterator, Mapping
     from porttypes import Payload
 
@@ -182,6 +182,9 @@ def last_model(payload: Payload) -> str | None:
 COMPACT_SUMMARY = "isCompactSummary"
 
 
+HUMAN: typing.Final = "human"   # 会話の記録の行の origin の kind: 人が入力フィールドに打った文
+
+
 RESUMED_BY = ("<task-notification>", "<local-command-")
 
 
@@ -236,6 +239,55 @@ def last_reply(payload: Payload) -> tuple[str, str] | None:
             if texts:
                 return reply, "\n".join(texts)
     return reply, ""
+
+
+def origin_kind(row: TalkRow) -> str | None:
+    """本体の会話に届いた文の行の出どころ（origin の kind。人が打った文は HUMAN、知らせは task-notification）。ターンを始めた文は user の行に、
+    ターンの途中に届いた文は attachment の行の queued_command に在る（2026-12-31 に 2.1.358 の会話の記録で読んだ）。origin を書かない行
+    （/clear などのコマンド・ツールの結果）・文の行でない行・サブエージェントの行は None。"""
+    if row.get("isSidechain"):
+        return None
+    holder: TalkRow | Attachment | None = row if row.get("type") == "user" else None
+    if row.get("type") == "attachment":
+        got = row.get("attachment")
+        holder = got if isinstance(got, dict) and got.get("type") == "queued_command" else None
+    origin = holder.get("origin") if holder else None
+    return origin.get("kind") or "" if isinstance(origin, dict) else None
+
+
+def human_times(path: str, mark: str) -> tuple[list[float], bool]:
+    """会話の記録のファイル（path）の、人が打った文（origin_kind が HUMAN）の時刻の並び（古い順）と、最後の人の文より後に、字 mark を含む知らせが
+    会話に届いたか。読めない・人の文が無い・origin を書かない版の Claude Code の記録なら ([], False)。長いターンでは最後の人の文が終わりの方
+    （TAIL_BYTES）に無いので、頭から読む（字で絞ってから JSON を読む）。"""
+    from kit import timex   # 窓口のターンの終わりだけが使う（毎回走るフックの起動で読む物を増やさない）
+    times: list[float] = []
+    told = False
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for row in _rows(line for line in f if f'"{HUMAN}"' in line or mark in line):
+                kind = origin_kind(row)
+                at = timex.epoch(row.get("timestamp")) if kind == HUMAN else None
+                if at is not None:
+                    times.append(at)
+                    told = False
+                elif kind:   # 人の文でない知らせ（ツールの結果や答えが mark を引いた行は、出どころが無いので数えない）
+                    told = told or mark in json.dumps(row, ensure_ascii=False)
+    except OSError:
+        return [], False
+    return sorted(times), told and bool(times)
+
+
+def resumed_since(path: str, pos: int) -> bool:
+    """会話の記録の pos バイト目より後に、会話が再開した印（本体の会話の答えか、出どころの在る文）の行が足されたか。wakestate.turned と違い、
+    モデルに渡らないコマンド（/reload-plugins・/model など。user の行を足すが origin を書かず、ターンも始めない。2026-12-31 に 2.1.358 の
+    記録で読んだ）の行は数えない。origin を書く版の記録だけに使う。記録が読めなければ偽。"""
+    try:
+        with open(path, "rb") as f:
+            f.seek(pos)
+            return any(row.get("type") == "assistant" or origin_kind(row) is not None
+                       for row in _own_rows(line.decode("utf-8", "replace") for line in f))
+    except OSError:
+        return False
 
 
 def project_places(home: str, folder: str) -> list[str]:

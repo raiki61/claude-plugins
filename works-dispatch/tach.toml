@@ -560,7 +560,7 @@ depends_on = ["deptattrs", "gitx", "kit", "nodes.deliver", "taskcore", "todo"]
 
 [[modules]]
 path = "leftovers"
-depends_on = ["askedwork", "deptattrs", "ghx", "gitx", "kit", "nodes.deliver", "wakequeue"]
+depends_on = ["askedwork", "deptattrs", "ghx", "gitx", "kit", "nodes.deliver", "ports", "wakequeue"]
 
 [[modules]]
 path = "endings"
@@ -630,7 +630,12 @@ depends_on = ["deliver_target", "deptattrs", "gitx", "kit", "nodes.deliver", "no
 # 段 9（orders から分けた stops と unstick。orders が読むので、orders の 1 段下に置いた。タスク 4f1797）
 [[modules]]
 path = "stops"
-depends_on = ["config", "convos", "deptattrs", "ghx", "gitx", "leftovers", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "nodes.wake", "placeattrs", "ports", "relays", "taskclaim", "wakenames", "installed"]
+depends_on = ["config", "convos", "deptattrs", "ghx", "gitx", "leftovers", "nodes.deliver", "nodes.land", "nodes.provision", "nodes.tree", "nodes.wake", "placeattrs", "ports", "relays", "talkpause", "taskclaim", "wakenames", "installed"]
+
+# 窓口が持ち主と話している間かと、話が途切れたときに 1 度知らせる口（stops と wake_wait が読む）
+[[modules]]
+path = "talkpause"
+depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "relays", "wakenames"]
 
 [[modules]]
 path = "unstick"
@@ -731,7 +736,7 @@ depends_on = ["convos", "deliver_target", "gitx", "installed", "kit", "nodes.del
 # 待つと決めた会話で待つ段（wake_hook から分けた。部署でない場所の会話が、待つための部品を読まずに終わる。タスク a54539）
 [[modules]]
 path = "wake_wait"
-depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.wake", "placeattrs", "role_hook", "roleseat", "taskmarks", "wake_check", "wake_handoff", "wake_room", "wake_warm", "wakemark", "wakenames", "wakestate"]
+depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.role", "nodes.wake", "placeattrs", "role_hook", "roleseat", "talkpause", "taskmarks", "wake_check", "wake_handoff", "wake_room", "wake_warm", "wakemark", "wakenames", "wakestate"]
 
 [[modules]]
 path = "wake_hook"

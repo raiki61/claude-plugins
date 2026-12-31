@@ -164,6 +164,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `wake_check.py` — ターンの終わりの確かめ（`checker`）。compact・保留・移す・畳む・空にする・起動し直す・取る・渡すの段を順に回す。
 - `wake_warm.py` — keepalive の時計（`Warm`）と、遅れた差し戻し（`Late`）。keepalive は、プロンプトキャッシュが切れる前に短い一言を送ってキャッシュを保つ物。
 - `wake_room.py` — 会話の一時の置き場が大きくなりすぎたら、その会話に知らせる口（`Room`）。測り方と文は `tmproom.py`。
+- `talkpause.py` — 窓口が持ち主と話している間かの見分け（`talking`。`stops.py` が、その間は差し戻さない）と、話が途切れたら待たせた物を窓口に 1 度知らせる口（`Pause`）。
 
 ### 共有の部品
 

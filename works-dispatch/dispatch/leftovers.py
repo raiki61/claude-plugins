@@ -17,6 +17,7 @@ import ghx
 import gitx
 import wakequeue
 from nodes import deliver
+from ports import chat_talk
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
@@ -111,18 +112,10 @@ def _parse_row(line: str, last: bool) -> TalkRow | None:
     return typing.cast("TalkRow", row) if isinstance(row, dict) else {}
 
 
-def _origin_kind(row: TalkRow) -> str | None:
-    """人かコマンドか知らせかを、origin の kind で返す。origin を書かない行・ユーザーの行でない行・書きかけの行は None。"""
-    if row.get("type") != "user" or row.get("isSidechain"):
-        return None
-    origin = row.get("origin")
-    return origin.get("kind") or "" if isinstance(origin, dict) else None
-
-
 def talked_since(transcript: str, since: float) -> bool | None:
     """会話の記録（transcript。Claude Code の <会話の id>.jsonl）に、時刻 since より後の人の文が在るか。True（在る）・False（無い）・
     None（記録を読めない・人の文の印を書かない Claude Code で見分けられない）。人の文は、Claude Code が行に書く origin の kind が human の
-    文（入力フィールドに打った文。窓に打ち込まれたタスクもここに入る）。待ち受けが渡した知らせ（origin の kind が task-notification）と、
+    文（入力フィールドに打った文。ターンの途中に打った文と、窓に打ち込まれたタスクもここに入る。chat_talk.origin_kind）。待ち受けが渡した知らせ（origin の kind が task-notification）と、
     /clear・/compact・/exit などのコマンドの行（origin を書かない）は人の文と数えない。引数なしの dispatch が、結果報告した後に人がその会話へ
     打ったか（人と話している途中か）を、会話を再開させずに見分けるのに使う（--done の印が人の文で外れるのと同じ守り）。"""
     try:
@@ -135,9 +128,9 @@ def talked_since(transcript: str, since: float) -> bool | None:
     for row in rows:
         if row is None:
             return None   # 読めない行が人の文かもしれない。見分けられないとして、畳まずに合図の側へ倒す
-        kind = _origin_kind(row)
+        kind = chat_talk.origin_kind(row)
         marked = marked or kind is not None
-        if kind == "human":
+        if kind == chat_talk.HUMAN:
             at = timex.epoch(row.get("timestamp"))
             if at is None or at > since:
                 return None if at is None else True

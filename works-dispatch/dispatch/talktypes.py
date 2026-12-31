@@ -40,10 +40,18 @@ class TalkOrigin(typing.TypedDict, total=False):
     kind: str
 
 
+class Attachment(typing.TypedDict, total=False):
+    """会話に添えた物の行（type が attachment）の中身。type が queued_command の物は、ターンの途中に届いた文（人の文か知らせ）。"""
+
+    type: str
+    origin: TalkOrigin
+
+
 class TalkRow(typing.TypedDict, total=False):
-    """記録の 1 行。origin はユーザーの行のうち、コマンドの行でない物が持つ。"""
+    """記録の 1 行。origin はユーザーの行のうち、コマンドの行でない物が持つ（ターンの途中に届いた文では attachment の中に在る）。"""
 
     origin: TalkOrigin
+    attachment: Attachment
     type: str
     timestamp: str
     isMeta: bool

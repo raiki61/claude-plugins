@@ -25,6 +25,7 @@ from kit.outcome import Refused
 import placeattrs
 import role_hook
 import roleseat
+import talkpause
 import taskmarks
 import wake_check
 import wake_handoff
@@ -151,7 +152,7 @@ def _release_on_signal(got: WakePlan, token: str) -> None:
 
 
 def _idle_for(turn: wakestate.Turn, handed: str | None, err: WakeOut) -> Callable[[], str | None] | None:
-    """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）・一時の置き場の大きさの知らせ
+    """知らせの無いまま待つ間に呼ぶ口（wake.watch の idle）。遅れた差し戻し（late_for）・持ち主との話の途切れ（talkpause.pause_for）・一時の置き場の大きさの知らせ
     （wake_room.room_for）・keepalive（warm_for）の順に見て、初めに返った字を渡す。どれも決められなければ None にして、タスクと結果報告の知らせは待つ。"""
     try:
         warm = wake_warm.warm_for(turn, again=bool(handed))
@@ -163,7 +164,12 @@ def _idle_for(turn: wakestate.Turn, handed: str | None, err: WakeOut) -> Callabl
     except Exception as e:  # 遅れた差し戻しを決められなくても、タスクと結果報告の知らせは待つ
         filex.warn(f"注記: 待ち行列に残った知らせで会話が再開しないときの差し戻しを決められない（{type(e).__name__}: {e}）", err)
         late = None
-    looks = [x for x in (late, wake_room.room_for(turn.got), warm) if x]
+    try:
+        pause = talkpause.pause_for(turn)
+    except Exception as e:  # 話の途切れを決められなくても、タスクと結果報告の知らせは待つ
+        filex.warn(f"注記: 持ち主との話が途切れたかを決められないので知らせない（{type(e).__name__}: {e}）", err)
+        pause = None
+    looks = [x for x in (late, pause, wake_room.room_for(turn.got), warm) if x]
     return (lambda: next(filter(None, (look() for look in looks)), None)) if looks else None
 
 

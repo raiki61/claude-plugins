@@ -508,6 +508,8 @@ class DeliveredAndTalked(unittest.TestCase):
         with open(path, "a", encoding="utf-8") as f:
             f.write('{"type": "user", "timestamp": "1970-01-01T00:01:4')   # 改行の無い書きかけの最後の行は読まない
         self.assertIs(leftovers.talked_since(path, 50), False)
+        write(human, {"type": "attachment", "timestamp": "1970-01-01T00:01:40Z", "attachment": {"type": "queued_command", "origin": {"kind": "human"}}})
+        self.assertIs(leftovers.talked_since(path, 50), True)   # ターンの途中に打った文
         write({"type": "user", "timestamp": "1970-01-01T00:01:40Z"})   # origin を書かない Claude Code
         self.assertIsNone(leftovers.talked_since(path, 0))
         write(human, "{broken")   # 読めない行は人の文かもしれない

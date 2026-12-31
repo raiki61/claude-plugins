@@ -55,6 +55,11 @@ MOVE_TOLD = "move-told"   # 部署と窓口の属性: 今の予約（MOVE_TO）�
 # 予約した移し（MOVE_TO）ができなかったことを、待ち受けが会話に知らせる文の頭（movetext.unmoved_text）。この文で始まるターンを、待ち受けが人の文と
 # 取り違えない印にもする（wake_compact.sent）
 UNMOVED = "知らせ（works-dispatch の待ち受けから）: 予約した移し（--move）ができなかった"
+# 持ち主との話が途切れたので、話の間に届いた物を片付けるよう、待ち受けが窓口の会話に知らせる文の頭（talkpause.Pause）。この文で始まるターンを、
+# 待ち受けが人の文と取り違えない印にもする（wake_compact.sent）。窓口だけが読む文なので英語で書く（ルートの CLAUDE.md の「会話」）
+# terms: english-begin
+PAUSED = "Notice from the works-dispatch waiter: the talk with the owner has paused"
+# terms: english-end
 # 部署と窓口の属性: 使用上限か時間帯で止まった会話を、--move --if-limited が移さずに待っている印（待つ処理ごとの字）。後から待ち始めた
 # --move が書き替え、会話のターンが誤りなく終わると外れ（wake_hook.ended_well）、起動し直すと外れる。字が自分の物でなくなった処理は待つのをやめる
 LIMIT_HOLD = "limit-hold"

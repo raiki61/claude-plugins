@@ -120,14 +120,23 @@ def stop_after(payload: Payload, site: Site, count: int, settings: str, rearm: C
     # terms: english-end
 
 
+def _may_rest(payload: Payload, cwd: str, attrs: deptattrs.Attrs) -> bool:
+    """残した物が在ってもターンを終えてよいか。どちらも、後で待ち受けが会話を再開させる: 会話が compact の区切りと印した（--compact。
+    待ち受けが compact し、続きをさせる）・窓口が持ち主と話している（話が途切れたら 1 度知らせる。talkpause.Pause）。"""
+    if attrs.value(wakenames.COMPACT) and attrs.value(wakenames.COMPACT) == payload.get("session_id"):
+        return True
+    import talkpause
+    return talkpause.talking(payload, cwd, attrs)
+
+
 def stop_reason(payload: Payload, cwd: str, attrs: deptattrs.Attrs, tmp_dir: str | None = None, company_of: CompanyOf | None = None) -> str | None:
     """部署の会話がターンを終えるときの差し戻しの文か None（差し戻さない）。差し戻すなら、この会話・このタスクで差し戻した数を控えに
     1 つ進める。結果報告の前は deliver.stop_verdict、結果報告の後（ブランチをメインブランチに入れていない・畳む部署が終わりの印を
     打っていない）は stop_after が文を決める。結果報告の前の差し戻しを使い切ったときは、止まるのを通し、知られずに止まらないよう依頼元へ
-    1 度だけ止まった知らせを置く（stalled）。呼ぶのは Stop フック（stop_hook）と、ターンの終わりに残った知らせで会話が再開しなかったときの
+    1 度だけ止まった知らせを置く（stalled）。窓口が持ち主と話している間（talkpause.talking）は、差し戻しも止まった知らせも出さず、数も進めない。呼ぶのは Stop フック（stop_hook）と、ターンの終わりに残った知らせで会話が再開しなかったときの
     待ち受け（wake_warm.Late）。"""
-    if attrs.value(wakenames.COMPACT) and attrs.value(wakenames.COMPACT) == payload.get("session_id"):
-        return None   # 会話が compact の区切りと印して（--compact）ターンを終える。待ち受けが compact し、続きをさせる
+    if _may_rest(payload, cwd, attrs):
+        return None
     import config
     from nodes import deliver
     relay = relay_reason(payload, cwd, attrs, tmp_dir)
