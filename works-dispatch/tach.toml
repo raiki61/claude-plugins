@@ -587,7 +587,7 @@ depends_on = ["boardview", "deptattrs", "gitx", "inboxio", "nodes.deliver", "tas
 
 [[modules]]
 path = "roleparked"
-depends_on = ["nodes.deliver"]
+depends_on = ["deliver_front", "nodes.deliver"]
 
 [[modules]]
 path = "role_hook"

@@ -170,13 +170,15 @@ class RoleSize(unittest.TestCase):
                     self.assertLessEqual(len(self.started(full, desk, parked)), claudex.CONTEXT_LIMIT)
 
     def test_parked_asks_that_do_not_fit_are_counted_and_the_way_to_answer_stays(self) -> None:
-        for parked in (1, 2, 3, 10, 1000):
-            with self.subTest(parked=parked):
-                said = self.started(shape(), parked=parked)
-                shown = said.count("- タスク番号 2026")
-                self.assertGreaterEqual(shown, 1)
-                self.assertEqual(f"ほか {parked - shown} 件" in said, shown < parked)
-                self.assertIn("--for <タスク番号>", said)
+        for desk in (False, True):
+            for parked in (1, 2, 3, 10, 1000):
+                with self.subTest(desk=desk, parked=parked):
+                    said = self.started(shape(), desk, parked)
+                    shown = said.count("- タスク番号 2026")
+                    self.assertGreaterEqual(shown, 1)
+                    self.assertIn(f"20261227-161046-{parked - 1:06x}", said)   # 一番新しい物は必ず並ぶ
+                    self.assertEqual(f"古い {parked - shown} 件" in said, shown < parked)
+                    self.assertIn("--for <タスク番号>", said)
 
     def test_the_shape_of_this_repository_fits(self) -> None:
         repo = DISPATCH.parent.parent
