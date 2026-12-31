@@ -37,7 +37,7 @@ README（GitHub でこのリポジトリを開くと最初に出るルートの 
 
 - 楽になる: 英語の読み手がルートの README から各プラグインの README まで読める。訳をそろえる手間が無い。
 - 難しくなる: README を直す担当とエージェントは英語で書く。試験の中には、README の中に決まった文が在るかを探して、無ければ落とす物がある（`tests/run.sh` と各プラグインの `tests/`）。README を英語にしたので、そうした試験が探す文は、試験の側を書き換えて英語の README の文にした（README の側は日本語に戻さない）。スキルの名前や、利用者が打つ日本語の語・機械が出す日本語の文は、README の中でも日本語の字のまま引き、英語の意味を括弧で添える。
-- `tests/run.sh` の README_PLUGINS_OK（表と本数が marketplace.json と揃うか）は、本数の文の英語の形（`ships N plugins`）も認める（CI とルートの `tests/` を受け持つ会話「点検」が直した。commit 979dca83）。
+- `tests/run.sh` の README_PLUGINS_OK（表と本数が marketplace.json と揃うか）は、本数の文の英語の形（`ships N plugins`）も認める（CI とルートの `tests/` を受け持つ会話「点検」が直した。commit bf908fcb）。
 
 ## 見直す条件
 

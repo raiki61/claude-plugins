@@ -366,21 +366,21 @@ Workflow のツールが読むのは 1 本の台本で、台本はほかのフ�
 
 ### /my-turn-deep を消した（2026-12-10、タスク 1ad4f0）
 
-持ち主の決め（arsenal〔https://github.com/raiki61/arsenal 〕に /my-turn-deep 以上のレビューができた）で、/my-turn-deep と、それだけが使っていた物を消した。考え方のうち arsenal に無い物は https://github.com/raiki61/arsenal/issues/90 に移した。消す前の形は commit `1eb0c36846d0fb2e3e4e61cc89fad972bbf7da62` で読める。このセクションより上の「分けた物」の記録が名指す my-turn-dig.js・my-turn-headless.py・`my_turn_prior` などは、その commit に在る。
+持ち主の決め（arsenal〔https://github.com/raiki61/arsenal 〕に /my-turn-deep 以上のレビューができた）で、/my-turn-deep と、それだけが使っていた物を消した。考え方のうち arsenal に無い物は https://github.com/raiki61/arsenal/issues/90 に移した。消す前の形は commit `dc9ebfebe1aa2ddcb63e21140c80058a8a1eab2c` で読める。このセクションより上の「分けた物」の記録が名指す my-turn-dig.js・my-turn-headless.py・`my_turn_prior` などは、その commit に在る。
 
 - 消した物: スキル `skills/my-turn-deep/`・Workflow の台本 `workflows/my-turn-dig.js` と部品 `workflow-parts/my-turn-dig/`・観点の文 `prompts/*.md`（world/・lines/ は残した）・写した観点 `perspectives/`・入口 `scripts/my-turn-headless.py`・部品 `my_turn_prior`・`my_turn_quotes`・`my_turn_stage0`・`my_turn_record`・設計の文書 4 本と測りの文書 1 本。
 - 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` と /check-world の差分の下ごしらえ（`prep`）だけにした（/my-turn-deep だけが使っていた、前の回の記録の読み・前の回と今で各ファイルが変わったかの印〔指紋〕・差分の行数や消した試験などを数える足し〔段 0 の足し〕・根拠の写しの照合・記録の書き込み・報告の照合を外した）。`my_turn_git` から、それだけが使っていた関数（`diff_key`・`rule_paths` など）を外した。`steps-headless.py` は、`my-turn-headless.py` から読み込んでいた子の環境の絞り（`child_env`）・返りの読み（`parse_result`）・差分もリポジトリも見せない一般の構造の役に渡す指示の文（`BLIND_JUDGE_PROMPT`）・許しの規則の中で意味を持つ字（`RULE_UNSAFE`）を、自分の中に持つ。/check-world は今の head の依頼の行の記録（`<PR>-steps/lines.json`）だけを探す。
 
 ### /check-world を消した（2026-12-14、タスク 90de0f）
 
-持ち主の決め（同じ事を arsenal のワークフロー compare-world〔https://github.com/raiki61/arsenal 〕でできる）で、/check-world と、それだけが使っていた物を消した。考え方のうち compare-world に無い物（依存の版をロックファイルから取る・変えたコードが import する依存の印・実の PR で測る正解の札など）は、消す前に arsenal へタスク 84b340 で渡した。消す前の形は commit `47c69ebbdf3042f99fa418635b54209918ec7194` で読める。このセクションより上の「分けた物」の記録が名指す dig-world.js・steps-prep.py・`steps_io`・`gen-prompts.mjs` などは、その commit に在る。
+持ち主の決め（同じ事を arsenal のワークフロー compare-world〔https://github.com/raiki61/arsenal 〕でできる）で、/check-world と、それだけが使っていた物を消した。考え方のうち compare-world に無い物（依存の版をロックファイルから取る・変えたコードが import する依存の印・実の PR で測る正解の札など）は、消す前に arsenal へタスク 84b340 で渡した。消す前の形は commit `04eb45e93ba254314517bd7229687630aef1b997` で読める。このセクションより上の「分けた物」の記録が名指す dig-world.js・steps-prep.py・`steps_io`・`gen-prompts.mjs` などは、その commit に在る。
 
 - 消した物: スキル `skills/check-world/`・Workflow の台本 `workflows/dig-world.js`・`workflows/dig-lines.js` と部品 `workflow-parts/`・観点の文と小さな関数の正本 `prompts/`・生成器 `scripts/gen-prompts.mjs`・入口 `scripts/steps-prep.py`・`scripts/steps-headless.py`・`scripts/score-world.py`・部品 `steps_io`・`steps_deps`・`steps_names`・`steps_shape`・`fnv`・`my_turn_base`・前の仕組み works-factory（2026-12-06 にアーカイブ済み）から写した抜き書きの照合 `steps/world/`・設計の文書 `docs/small-workflows-design.md`・測りの記録 `docs/measures/`。これで attention の Workflow の台本は無くなった。
 - 残した物と変えた所: `my-turn-prep.py` は /my-turn の `--sync` だけにした（/check-world の差分の下ごしらえ `prep` と、それだけが使っていた、取り込み先のブランチが書き換わった PR の差分の範囲の始まりを置き直す `my_turn_base` を外した）。`my_turn_git` は git の呼び口と止める例外だけにした（差分のファイルを書く `write_diff` などを外した）。/my-turn の手順は前から /check-world を呼んでいない。
 
 ### /reflect と /milestone-map を消した（2026-12-22、タスク 8fecf7）
 
-持ち主の決め（2026-12-08 から 2026-12-21 までの会話の記録で、どちらも 1 回も使われていなかった）で、/reflect（ある期間を振り返り、改善の提案を出すコマンド）と /milestone-map（open のマイルストーン全部を 1 枚の地図にするスキル）と、それだけが使っていた物を消した。消す前の形は commit `c2eafca8beab5ee3728e36d741afaa74562cd812` で読める。このセクションより上の「分けた物」の記録が名指す reflect.py・milestone-map.py・project-dates.py・`reflect_sessions`・`milestone_graph` などは、その commit に在る。
+持ち主の決め（2026-12-08 から 2026-12-21 までの会話の記録で、どちらも 1 回も使われていなかった）で、/reflect（ある期間を振り返り、改善の提案を出すコマンド）と /milestone-map（open のマイルストーン全部を 1 枚の地図にするスキル）と、それだけが使っていた物を消した。消す前の形は commit `1cea2b3f67582fcf30831cb753d3f336f300d423` で読める。このセクションより上の「分けた物」の記録が名指す reflect.py・milestone-map.py・project-dates.py・`reflect_sessions`・`milestone_graph` などは、その commit に在る。
 
 - 消した物: コマンド `commands/reflect.md`・スキル `skills/milestone-map/`・入口 `scripts/reflect.py`・`scripts/milestone-map.py`・`scripts/project-dates.py`・部品 `reflect_` の 6 本と `milestone_` の 2 本・雛形 2 枚・仕様 `docs/reflect-spec.md`・試験 `tests/reflect-suite.py`・`tests/milestone-map-suite.py`。これで `commands/` は無くなった。
 - 残した物と変えた所: `ghpage` は一覧の全ページの取得だけにした（検索の全ページの `search_all` と、入れ子の一覧をたどる `dig` を外した）。`people` から、/milestone-map だけが読んでいた Linked PR の作者（`linked_prs`）と閉じた人（`closer_of`）を外し、`ghtext` を読まなくなった。この 2 本は works-dispatch の写しも同じ commit で揃えた。試験の部品 `tests/page_js.py` から、/reflect のページだけに使っていた偽の DOM（`render`）を外した。
@@ -477,7 +477,7 @@ GitHub の答えの辞書を、判定と報告の部品までそのまま渡し�
 
 ### /what-am-i-doing と、使われていない口を消した（2026-12-29、タスク 9fd750）
 
-持ち主の決め（使われていない機能の候補 5 つを全部消してよい）で、次を消した。消す前の形は commit `b0a4ab2ad3bbc2a63783bf7a365fd3795279b756` で読める。このセクションより上の「分けた物」の記録が名指す what-am-i-doing.py・my-turn-prep.py・`transcript`・`text_report` などは、その commit に在る。
+持ち主の決め（使われていない機能の候補 5 つを全部消してよい）で、次を消した。消す前の形は commit `8dc6adf9183825b049f409ff555188f18ee8e2d8` で読める。このセクションより上の「分けた物」の記録が名指す what-am-i-doing.py・my-turn-prep.py・`transcript`・`text_report` などは、その commit に在る。
 
 - /what-am-i-doing（いま居る会話の経緯を説明するスキル）一式: 入口 `what-am-i-doing.py`・`figure-check.py`、部品 `what_am_i_doing`・`figure_check`・`transcript` と、それだけが読んでいた写し `vendor/claude_auth`。これで `scripts/lib/vendor/` は無くなった。
 - /catchup の対象のうち、commit・commit の範囲・ブランチ名・会話の話題と、引数 `--frame`・`--limit`・`--me`・`-R`。対象は番号・URL・今のブランチだけになった。引数なしで、今のブランチに PR も番号も無く、ローカルに未コミットの変更も既定ブランチより先の commit も無いときは、commit に行かず、会話から番号を推定する（決まらなければ聞き返す）。変更の中身が行数の上限で切れたら、`catchup.py` が報告の切れた行に、続きを出すコマンド（`git diff -W` か `gh pr diff`）を書く。`--frame` の代わりに、そのコマンドを打って見る。

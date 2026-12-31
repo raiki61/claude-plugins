@@ -16,7 +16,7 @@
 
 ## 比べた案
 
-- Agent ツールで役を起こす: 役の返答が回す側の会話に入り、それを避けるために挟んだ運び手が書いていないのに書いたと返す・完了の知らせが迷う、を起こした（[先行例の見立ての「結論の見立て」](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-prior-art.md#結論の見立て)の 2026-09-25 の改め）。
+- Agent ツールで役を起こす: 役の返答が回す側の会話に入り、それを避けるために挟んだ運び手が書いていないのに書いたと返す・完了の知らせが迷う、を起こした（[先行例の見立ての「結論の見立て」](https://github.com/raiki61/claude-plugins/blob/e31cde29d/docs/graphloops-prior-art.md#結論の見立て)の 2026-09-25 の改め）。
 
 ## 理由
 
@@ -34,5 +34,5 @@
 
 ## 出どころ
 
-- リポジトリの中: 0.20.0（5dfb0bf）。起こす関数は `graphloops/engine/role_run.py`。
+- リポジトリの中: 0.20.0（c684545）。起こす関数は `graphloops/engine/role_run.py`。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 1 章「目標の作り」の 2・3 章の手順 1、`HANDOFF-log-20260925.md` の main の行。

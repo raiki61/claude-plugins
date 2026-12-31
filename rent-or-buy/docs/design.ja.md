@@ -234,7 +234,7 @@ compact の翻訳を、会話の記録から計った実測値と項ごとに照
 
 今の全部の判断の行: 時刻・場面（`decide`・`keepalive`・`compact`）・標準入力で受けたままの入力（呼ぶ側が渡せば `key` を含む）・出力。結果の行は、場面が `outcome` で、入力が結果、それに時刻。キャッシュの層の出力は `rent`・`buy`・`prices`・`version` を持ち、式と部品のずれを後で見つけられるようにする。`--transcript` から埋めた事実は行の入力に入らず、出力に載る物（keepalive なら `next_at` と `turn_end_at`）だけが残る。
 
-下のフィールドは、記録で測りたい物。置き場は結果の行（3.6）で、どのフィールドを埋め、自分の記録からどう測るかは呼ぶ側が決める（works-dispatch は 2026-12-29 まで埋めていた。測り方は https://github.com/raiki61/claude-plugins/blob/b0a4ab2ad3bb/works-dispatch/docs/rent-effect.md ）。会話の記録から埋めた事実を判断の行に入れるのは、10 の段 4 の仕事。
+下のフィールドは、記録で測りたい物。置き場は結果の行（3.6）で、どのフィールドを埋め、自分の記録からどう測るかは呼ぶ側が決める（works-dispatch は 2026-12-29 まで埋めていた。測り方は https://github.com/raiki61/claude-plugins/blob/8dc6adf91838/works-dispatch/docs/rent-effect.md ）。会話の記録から埋めた事実を判断の行に入れるのは、10 の段 4 の仕事。
 
 - keepalive の行:
   - 時刻: 最後の要求と、判断した時（行の時刻）、呼ぶ側が渡せばターンの終わり。送った要求が実際に出た時刻は、後で会話の記録から埋める。

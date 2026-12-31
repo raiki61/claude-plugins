@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """部署の会話が役の本文の決まりを読み違えた回を、期間で数える（業務改革の測り。頼み d32ad0）。
 
-頼み 79eacf（役の本文と Stop のフックの差し戻しの文を英語にした。claude-plugins の main の f8997e2e、works-dispatch 0.138.0）の
+頼み 79eacf（役の本文と Stop のフックの差し戻しの文を英語にした。claude-plugins の main の 320c9eb9、works-dispatch 0.138.0）の
 入る前と後を比べるために置いた。会話の選び方（受付箱の台帳に出た会話）と、役の本文・Stop のフックの文の拾い方は
 docs/reform/dispatch-overhead.py と同じ。
 

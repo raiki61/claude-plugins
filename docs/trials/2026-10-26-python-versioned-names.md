@@ -1,6 +1,6 @@
 # graphloops と convergence-loops の Python の入口が版の付いた名前も試す形を、Linux と Windows で入れて試す（2026-10-26）
 
-- 何の記録か: graphloops 0.45.2 と convergence-loops 0.52.3 の Python の入口（`run-python.sh`）は、`python3`・`python` の後に版の付いた名前（`python3.20` から `python3.12` まで新しい順）も試し、`py -3` を最後に試す形になった（直しは main の 193b31b7。graphloops・convergence-loops を受け持つ部署への頼み 967fa3 の物）。この形を、実機の Linux と Windows（Git Bash）に入れて試した結果。
+- 何の記録か: graphloops 0.45.2 と convergence-loops 0.52.3 の Python の入口（`run-python.sh`）は、`python3`・`python` の後に版の付いた名前（`python3.20` から `python3.12` まで新しい順）も試し、`py -3` を最後に試す形になった（直しは main の 97e47216。graphloops・convergence-loops を受け持つ部署への頼み 967fa3 の物）。この形を、実機の Linux と Windows（Git Bash）に入れて試した結果。
 - 分かった事: どちらの OS でも、ふつうに入れた Python でも、uv で入れた版の付いた名前（`python3.13`）だけが PATH に在る形でも、入口は 3.12 以上の Python を選び、graphloops の読んだ記録のフックと `/graphloops:intake` のコマンドが動いた。新しい詰まりは 0 件。今壊れている所は無い。
 - 直しが効く所: 直す前の版は、Linux の uv の `python3.13` だけの形で「見つからない」と止まり、今の版は通った。Windows は `py`（Windows の Python のランチャー。PATH の外に入れた Python も見つける）が在ると、直す前の版も `py -3` で通る。Windows で直しが効くのは `py` が無いときで、その形は入口を直に打って確かめた。
 - 読み手に求める物: 無い。
@@ -44,7 +44,7 @@
 | 形 2 の Python | uv 0.13.5 の 3.13.17 | uv 0.13.5 の 3.13.17 |
 | Claude Code | 2.1.310 | 2.1.310 |
 
-- 入れた版: main の marketplace 0.282.7（直しの後に版を上げた main の caa2edb9）から、ターミナルで `claude plugin marketplace add anthropics/claude-plugins-official`・`claude plugin marketplace add raiki61/claude-plugins`・`claude plugin install graphloops@raiki61` を打った。graphloops 0.45.2 と、依存の convergence-loops 0.52.3・pr-review-toolkit が一緒に入った。
+- 入れた版: main の marketplace 0.282.7（直しの後に版を上げた main の d6982f1e）から、ターミナルで `claude plugin marketplace add anthropics/claude-plugins-official`・`claude plugin marketplace add raiki61/claude-plugins`・`claude plugin install graphloops@raiki61` を打った。graphloops 0.45.2 と、依存の convergence-loops 0.52.3・pr-review-toolkit が一緒に入った。
 - Linux は、Python を入れない土台のイメージ（ca-certificates・curl・git・bash・procps・less・jq と Claude Code）から、2 つのコンテナを作った。形 1 は apt で python3 を足した。形 2 は Python を入れず、uv を入れて `uv python install 3.13` を打った。形 2 の PATH の Python の類は `~/.local/bin/python3.13` だけで、`python3`・`python`・`py` は無い。
 - Windows は 1 台の VM で、形 1 の後に形 2 を作った。
   - 形 1 の PATH の Python の類: `python3` は代わりの物だけ。`python` は python.org の物が代わりの物より前に在る。`py` は `C:\WINDOWS\py.exe`。

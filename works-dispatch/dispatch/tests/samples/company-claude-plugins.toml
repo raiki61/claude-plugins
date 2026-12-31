@@ -1,4 +1,4 @@
-# claude-plugins の会社の形（origin/main c65a257f）から採った鍵の骨組み。文は x に、コマンドは true に置き換えた。試験 test_known_keys が読む
+# claude-plugins の会社の形（origin/main c76aa3de）から採った鍵の骨組み。文は x に、コマンドは true に置き換えた。試験 test_known_keys が読む
 
 name = "claude-plugins"
 description = "x"

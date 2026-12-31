@@ -71,22 +71,22 @@ EXTERNAL_NAMES = {"PYTHONOPTIMIZE",
                   # （https://specifications.freedesktop.org/basedir-spec/latest/ ）。どれも多くの文書が名指す。前は works のコードが同じ名を
                   # 定数に持っていたので表から外していたが、2026-12-09 に works を消したので戻した
                   "CLAUDE_CONFIG_DIR", "XDG_CACHE_HOME"}
-# 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）。
+# 2026-12-06 に消した graphloops のプラグインが定めていた名（消す前の最後の形 https://github.com/raiki61/claude-plugins/tree/75c56182/graphloops ）。
 # graphloops の記録の文書は 2026-12-22 に消した。ここに残るのは、ほかの文書（ADR・改善の台帳）が名指したまま残る名。
 # 未使用の検査（doc-symbols.py の stale_exceptions）で、どの文書も名指さなくなった名と、また定義された名は赤にする（run 47600938709 で main の CI を赤にした）
 GONE_NAMES = {"VOCAB_REACHED", "EXPECTED_SIM_REACHED"}
 # 版の番号を消したとき（docs/adr/0078-plugin-version-is-commit-sha.md）に消した名。ADR は何を消したかの記録として名指し、
 # works/CLAUDE.md（どの部署も直さない）と works-dispatch の受付の設計の記録も名指したまま残る（run 47609325835 で main の CI を赤にした）
 GONE_NAMES |= {"VERSION_BUMP_OK", "BUMPS"}
-# 2026-12-09 に消した works（https://github.com/raiki61/claude-plugins/tree/77d4e1fa/works ）のコードにだけ在った名。ADR が、記録として
+# 2026-12-09 に消した works（https://github.com/raiki61/claude-plugins/tree/c5cb1bc6/works ）のコードにだけ在った名。ADR が、記録として
 # 名指したまま残る
 GONE_NAMES |= {"GRAPHLOOPS_ENGINE_CHILD"}
-# 2026-12-14 に消した attention の /check-world（消す前の形 https://github.com/raiki61/claude-plugins/tree/47c69ebb/attention ）のコードにだけ
+# 2026-12-14 に消した attention の /check-world（消す前の形 https://github.com/raiki61/claude-plugins/tree/04eb45e9/attention ）のコードにだけ
 # 在った名。attention/docs/code-layout.md の「分けた物」の記録が名指したまま残る
 GONE_NAMES |= {"BLIND_JUDGE_PROMPT", "CALLERS", "LINES_DW_KEYS", "LINES_SUM_KEYS", "RULE_UNSAFE", "SUM_KEYS"}
-# 2026-12-22 に消した attention の /milestone-map（消す前の形 https://github.com/raiki61/claude-plugins/tree/c2eafca8/attention ）のコードにだけ
+# 2026-12-22 に消した attention の /milestone-map（消す前の形 https://github.com/raiki61/claude-plugins/tree/1cea2b3f/attention ）のコードにだけ
 # 在った名。attention/docs/code-layout.md の「分けた物」の記録が名指したまま残る
 GONE_NAMES |= {"SINCE_DAYS"}
 # 2026-12-27 にルートの台本から tests/py/ へ移した検査の合格の印（移す前の形
-# https://github.com/raiki61/claude-plugins/blob/e4954bd3/tests/run/80-repo-lint.sh ）。docs/standards/README.md のずれの台帳が名指したまま残る
+# https://github.com/raiki61/claude-plugins/blob/b2e1f71b/tests/run/80-repo-lint.sh ）。docs/standards/README.md のずれの台帳が名指したまま残る
 GONE_NAMES |= {"TABLE_COPIES_OK"}

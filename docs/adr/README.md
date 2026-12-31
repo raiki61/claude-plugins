@@ -3,7 +3,7 @@
 設計で決まったことを、1 決定 1 ファイルで残す置き場。ADR は Architecture Decision Record（設計の決定の記録）の略。読むのは、このリポジトリの設計を直す人と AI で、直す前に、同じ論点がもう決まっていないかを一覧で確かめるときに開く。
 
 - 今の決まりとして引いてよいのは「今も効く決定」の一覧に在る物だけ。「採用（一部）」は、効く範囲を各ファイルの頭の状態のフィールドに書いてある。
-- 「廃止・置き換えの決定」の一覧に在る物は、決めた時の文脈と理由の記録。多くは graphloops（レビューや調べの手順を機械が段ごとに回したプラグイン。2026-12-06 に消した。最後の形は https://github.com/raiki61/claude-plugins/tree/9c730dea/graphloops ）と works（2026-12-09 に消した。最後の形は https://github.com/raiki61/claude-plugins/tree/77d4e1fa/works ）の決定で、本文に出るパスとコマンドは main に無い。
+- 「廃止・置き換えの決定」の一覧に在る物は、決めた時の文脈と理由の記録。多くは graphloops（レビューや調べの手順を機械が段ごとに回したプラグイン。2026-12-06 に消した。最後の形は https://github.com/raiki61/claude-plugins/tree/75c56182/graphloops ）と works（2026-12-09 に消した。最後の形は https://github.com/raiki61/claude-plugins/tree/c5cb1bc6/works ）の決定で、本文に出るパスとコマンドは main に無い。
 - 持ち主の方針（人に聞く線・消してよい物など）の正本は、ルートの [CLAUDE.md](../../CLAUDE.md) の「判断の線」。ADR と食い違えば CLAUDE.md が勝つ。
 
 ## なぜ置くか
@@ -68,7 +68,7 @@
 
 ## 廃止・置き換えの決定（記録。今の決まりとして引かない）
 
-題の括弧の「手順 1」〜「手順 H」は、消した計画の文書 [graphloops-rearchitecture.md](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md) の「5. やることの一覧」の手順の番号で、H1〜H3 は手順 H の中の段階。
+題の括弧の「手順 1」〜「手順 H」は、消した計画の文書 [graphloops-rearchitecture.md](https://github.com/raiki61/claude-plugins/blob/e31cde29d/docs/graphloops-rearchitecture.md) の「5. やることの一覧」の手順の番号で、H1〜H3 は手順 H の中の段階。
 
 | 番号 | 題 | 状態 | 日付 |
 |---|---|---|---|

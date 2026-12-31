@@ -14,7 +14,7 @@
 
 - 実行の核は、順番・並列・周回・再開・人待ちを持ち、レビューや調査の中身は持たない。ループ固有の判断は rules・graph・指示書・検証器に置く。
 - 境界の破れは手順 3 と手順 H の中で直し（F2）、核とループを分けてから doctor-loop か firstread-loop を 1 つ載せて汎用さを確かめる（F3）。
-- この決まりは run をまたいで効く人の方針でもある。人の方針としての正本は人が書く方針の文書（[research-graph〔graphloops プラグインの調べのループ〕の手順書の「人の方針」](https://github.com/raiki61/claude-plugins/blob/9c730dea/graphloops/skills/research-graph/references/policy.md#人の方針)）で、この ADR は決まったときの文脈と理由の記録である。食い違えば方針の文書が勝つ。
+- この決まりは run をまたいで効く人の方針でもある。人の方針としての正本は人が書く方針の文書（[research-graph〔graphloops プラグインの調べのループ〕の手順書の「人の方針」](https://github.com/raiki61/claude-plugins/blob/75c56182/graphloops/skills/research-graph/references/policy.md#人の方針)）で、この ADR は決まったときの文脈と理由の記録である。食い違えば方針の文書が勝つ。
 
 ## 比べた案
 
@@ -27,7 +27,7 @@
 ## 結果
 
 - 残っている破れ 10 件は、手順 3 と H の進みに合わせて直す。
-- 「engine はループの中身を知らない」は今は定義で、検査ではない（[先行例の見立て](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-prior-art.md)の白地図に挙がっている）。
+- 「engine はループの中身を知らない」は今は定義で、検査ではない（[先行例の見立て](https://github.com/raiki61/claude-plugins/blob/e31cde29d/docs/graphloops-prior-art.md)の白地図に挙がっている）。
 
 ## 見直す条件
 

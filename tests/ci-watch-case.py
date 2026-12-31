@@ -701,7 +701,7 @@ def commits(*pairs: tuple[str, str]) -> str:
     return "".join(f"{h}\x00{body}\n\x1e\n" for h, body in pairs)
 
 
-FIX = commits(("e8721ecb", "fix(tests): 腕に os を足す\n\n週 1 回の mutation の CI（run 42609686710）で赤だった"), ("97192de6", "chore: 版を上げる"))
+FIX = commits(("80d81b98", "fix(tests): 腕に os を足す\n\n週 1 回の mutation の CI（run 42609686710）で赤だった"), ("1558311f", "chore: 版を上げる"))
 FIXED_RED = {1: [r(42609686710, "failure", "a"), r(6, "success", "0")]}   # FIX が番号を書いた赤
 
 
@@ -710,7 +710,7 @@ def _fixed_is_quiet() -> None:
     d = setup()
     fake = Fake(d, [TEST], FIXED_RED, log=(0, FIX))
     code, out = go(fake)
-    check(code == 0 and "e8721ecb" in out and "/runs/42609686710" not in out, f"run の番号を書いた commit が在るのに知らせた: {code} {out}")
+    check(code == 0 and "80d81b98" in out and "/runs/42609686710" not in out, f"run の番号を書いた commit が在るのに知らせた: {code} {out}")
     check(bool(fake.logs) and fake.logs[0][-1] == "aaaaaaaa..origin/main", f"赤の run の commit から origin/main までを読んでいない: {fake.logs}")
     check(not told(d), f"直し済みとみた赤を知らせ済みに覚えた: {told(d)}")
     # この clone で前に知らせた赤が直し済みになっても、知らせた記録は消さない（直った件を忘れるのは、赤が見えなくなったときだけ）
@@ -749,7 +749,7 @@ def _fixed_then_red_again() -> None:
           f"直しを含む commit の赤の run を、その run の commit から読み直して知らせない: {code} {out} {fake.logs}")
     # 直しより前の commit b の run が、直しの後に赤で決着した: b より後の直しの commit が、続いた赤の前の run の番号を書いている
     code, out = go(Fake(setup(), [TEST], newer, log={"bbbbbbbb..origin/main": (0, FIX)}))
-    check(code == 0 and "e8721ecb" in out and "/runs/42609686799" not in out,
+    check(code == 0 and "80d81b98" in out and "/runs/42609686799" not in out,
           f"直しより前の commit の赤の run を、続いた赤の番号を書いた直しが後に在るのに知らせた: {code} {out}")
     # 最後の緑より前の赤（終わった赤の続き）の番号は、今の赤の直しと読まない
     old = {1: [last, r(6, "success", "0"), r(42609686710, "failure", "a")]}

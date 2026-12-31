@@ -17,7 +17,7 @@
 
 12 月 5 日だけで、タスク管理の抜け穴が 5 つ見つかった（c4776f 親が子より先に完了・2816d3 出したときに断られたタスクが「失敗」に残る・327e3d 上へ写した質問を閉じても元が残る・fcc86a 終わりの無い主題が目標に並ぶ・a8b7bb 画面と中の語の食い違い）。
 
-works-dispatch の中を洗い出すと（2026-12-06、main f0e6e0ed）、抜け穴の元は同じ決まりの書き直しだった。
+works-dispatch の中を洗い出すと（2026-12-06、main 7b7063e4）、抜け穴の元は同じ決まりの書き直しだった。
 
 - 「タスクが閉じたか」を 3 か所が別々に決めている: `nodes/ledger.py` の `build`、`nodes/deliver.py` の `closed_ids` と `open_asks`（この 2 つは同じ条件の写し）。ほかに `orders.py` の 3 か所が同じ条件を行の中に書いている。引き継ぎで写した行（`copied`）を数えるか、`failed` を閉じたと見るか、子を見るかが、3 つで違う。
 - 「終わっていない」（`done`・`dropped`・`failed` のどれでもない）の判定が `nodes/ledger.py` の中に同じ形で 6 か所、`nodes/remind.py` に 1 か所。当時の `board.py` が持っていた `CLOSED`（今は taskcore/views.py に移した）は `failed` を閉じたと見ず、`ledger.py` の `_open` は閉じたと見る。`--todo` と `--board` で、失敗したタスクの親の扱いが違う。

@@ -146,7 +146,7 @@ def reader_argv(claude_bin: str, schema: Mapping[str, Any], model: str | None = 
     stdin で足りることは実測済み: 2026-09-16 にこの環境(macOS・claude 2.1.273)で、同じ旗と
     claude_auth の認証のまま `-p` を引数なしで起動し、stdin の依頼に返答が返った。大きさの先例は
     graphloops の graph(774,021 バイトを stdin で通した 2026-09-12 の実測。
-    https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/loop-contract.md の T セクション)。
+    https://github.com/raiki61/claude-plugins/blob/e31cde29d/docs/loop-contract.md の T セクション)。
     """
     return [claude_bin, "-p",
             "--model", model or os.environ.get("COLDREAD_MODEL", "sonnet"),

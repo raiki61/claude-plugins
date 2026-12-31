@@ -23,7 +23,7 @@
 2. **プラグインの間の共通化は今の形（写しを残して機械で揃える）のままにする。** works と works-factory を除くと、印の無い写し（機械が見張っていない写し）は 4 行の関数 1 つだけで、ほかの写しは全部、印を付けて `scripts/shared-copies.py` が見張っている。
 3. **直すのはプラグインの中の境界。** モジュールの依存の向きをどこにも書いておらず、関数の中の import を含む循環が 4 組（works-dispatch 2・graphloops 2）、2,000 行を超えるファイルが 11 本（試験を除くと 6 本）在る。境界を Tach（Python のモジュールの依存を設定のファイルに書いて検査するツール）で書き、CI で守ってから、循環を解き、大きいファイルを役目で分ける。
 
-## 測った物（2026-12-06、main 7c52bf3d）
+## 測った物（2026-12-06、main e8e98db9）
 
 ### プラグインごとの大きさ
 
@@ -136,7 +136,7 @@ works を除く Python 347 本のうち、1,000 行を超えるのが 39 本、2
 2. **Tach の検査を CI と軽い検査に入れ、gates に最初の `tach.toml` を置く**（点検。見込み 1 本）。プラグインの動きは変えないが、main の CI に新しい赤の条件が増える。赤になったら、ほかの赤と同じく、原因の commit を git revert で戻す（docs/adr/0073-land-bumps-and-no-tags.md）。
 3. **残りのプラグインに `tach.toml` を置く**（動きを変えない。見込み 3 本。2 が main に入ってから並べてよい）。
    - 見直し: convergence-loops（循環なし）。
-   - 見渡し: attention（循環なし。2026-12-06 に my_notes で作り直していた check-world の `attention/steps/world/` は外す。2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb））。
+   - 見渡し: attention（循環なし。2026-12-06 に my_notes で作り直していた check-world の `attention/steps/world/` は外す。2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 04eb45e9））。
    - 仕組み: tiers・rent-or-buy（循環なし）と works-dispatch。works-dispatch は、同じファイルを触る仕組みのタスク（2026-12-05 に出した、ダッシュボード `--board` の直し 5 件: ca0132 見た目の作り直し・c4776f 子が動いているのに親が完了と出る不具合・a8b7bb 管理の言葉の統一・74baba 通知を止める入口・b890b6 Markdown のプレビュー。と、カードを台帳から作る 99f423）と食い違わないよう、それらの後に並べると 2026-12-06 に決めた。循環の在る間は `forbid_circular_dependencies` を外して今の向きを写し、4 で解いてから付ける。
 4. **関数の中の import を含む循環を解く**（見込み 2 本）。works-dispatch（仕組み。3 の後）と graphloops（見直し。1 で残すと決まったときだけ）。出力は変えないが、起動を軽くするための関数の中の import を外に出すと、Stop フックと待ち受けが読み込む量が変わるので、解いた後もフックが読むモジュールが増えていないかを確かめる。
 5. **大きいファイルを役目で分ける**（動きを変えない。見込み 3〜4 本）。gates の coldread-gate.py（点検）、attention の catchup.py（見渡し）、works-dispatch の orders.py・dispatch.py（仕組み。4 の後）、graphloops の review-loop.py と engine/commands.py（見直し。1 で残すと決まったときだけ）。入口のファイルの名前とパスは変えず、フック・スキル・my_notes が打つコマンドは変わらない。

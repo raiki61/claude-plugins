@@ -1,6 +1,6 @@
 # gates 0.44.1 の直し 2 つを、Linux と Windows で入れて試す（2026-10-27）
 
-- 何の記録か: [2026-10-26-cross-os.md](2026-10-26-cross-os.md) の詰まりの 2 と 3 を、gates を受け持つ点検の部署が gates 0.44.1 で直した（main の 86b1c6a9・4341c7c4。頼み da9321）。その直しを、今の main の版（gates 0.44.2）で実機の Linux と Windows に入れて試した結果。
+- 何の記録か: [2026-10-26-cross-os.md](2026-10-26-cross-os.md) の詰まりの 2 と 3 を、gates を受け持つ点検の部署が gates 0.44.1 で直した（main の f7fb477a・a9b56d88。頼み da9321）。その直しを、今の main の版（gates 0.44.2）で実機の Linux と Windows に入れて試した結果。
 - 分かった事: どちらの OS でも、2 つの直しが狙った物が画面に出た。
   - 読み手が起動しないとき、ログイン（`claude auth login`）へ導く 1 行が出た。
   - 知らせが打たせる読み直しのコマンドは `bash …/run-python.sh …/coldread-gate.py read` の形になり、Windows の Git Bash でも動いた。
@@ -38,7 +38,7 @@
 | git | 2.47.3 | 2.56.0.windows.2 |
 | Claude Code | 2.1.311 | 2.1.311（2.1.310 から上げた） |
 
-- 入れた版: marketplace は main の 812f569a。gates 0.44.2・convergence-loops 0.52.3・graphloops 0.45.2。依存の pr-review-toolkit（claude-plugins-official の物）も一緒に入った。
+- 入れた版: marketplace は main の 2591de0b。gates 0.44.2・convergence-loops 0.52.3・graphloops 0.45.2。依存の pr-review-toolkit（claude-plugins-official の物）も一緒に入った。
 - Linux の土台は `debian:trixie-slim` に ca-certificates・curl・git・python3・bash・jq・procps・less を足した物。試しの間だけの利用者で動かした。
 - Windows の PATH の `python3` は代わりの物のまま（Git Bash の `command -v python3` は `…/WindowsApps/python3`、起動すると終了の値 49）。
 - 鍵: どちらの OS も、鍵を環境変数でだけ渡す形にした。`.credentials.json` が無いことを、試しの前と後に確かめた。Linux は `docker exec -e` で、Windows は vm.sh の ssh で渡した。どちらもコマンドの引数には値を出していない。
@@ -50,7 +50,7 @@
 
 ## 確かめた物
 
-### 1. ログインへ導く 1 行（4341c7c4・86b1c6a9）
+### 1. ログインへ導く 1 行（a9b56d88・f7fb477a）
 
 - どちらの OS でも、Stop のフックが guide.md を読み手に読ませ、読み手は「Not logged in · Please run /login」で起動しなかった（知らせに「認証: none」と添えてある）。Claude Code 2.1.311 でも、フックの環境には `CLAUDE_CODE_OAUTH_TOKEN` が渡っていない。
 - 知らせ（Stop の additionalContext と systemMessage の両方）に、次の 1 行が足された。Windows ではパスが `C:/Users/dev/.claude/.credentials.json` になった。
@@ -60,7 +60,7 @@
 - 試しの会話の主は、どちらの OS でもこの知らせを受けて、`claude auth login` でログインすれば直ると答えた。
 - 外部投稿ゲート（gh の投稿の前の読み）と `branch-check` は、同じ部品（`_no_login`）を通るが、今回は試していない。
 
-### 2. 読み直しのコマンドの形（86b1c6a9）
+### 2. 読み直しのコマンドの形（f7fb477a）
 
 - 知らせの「手で読ませるなら」の後のコマンドは、どちらの OS でも `bash <gates のフォルダ>/hooks/run-python.sh <gates のフォルダ>/hooks/coldread-gate.py read <パス>` の形だった。Windows では、パスが Git Bash でそのまま打てる `C:/Users/dev/.claude/plugins/cache/raiki61/gates/0.44.2/hooks/…` の形で書かれた。
 - Windows の Git Bash で、このコマンドを知らせの字のまま打った。入口（`run-python.sh`）が本物の Python 3.15 を選んで `coldread-gate.py` が動き、上の 1 の 1 行を出して終了の値 1 で終わった。同じ機械の素の `python3` は代わりの物に当たり、終了の値 49 で終わった。

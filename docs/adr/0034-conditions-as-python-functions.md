@@ -33,5 +33,5 @@ JSON には約束、Python には判断を置く（計画版の 2 章「作り�
 
 ## 出どころ
 
-- リポジトリの中: [計画文書の手順 3a](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#手順-3a-条件condを-python-の関数にする2026-09-25人が承認)。0.21.0（82deb2e）。
+- リポジトリの中: [計画文書の手順 3a](https://github.com/raiki61/claude-plugins/blob/e31cde29d/docs/graphloops-rearchitecture.md#手順-3a-条件condを-python-の関数にする2026-09-25人が承認)。0.21.0（bfab3b8）。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 2 章「作りの方向」・3 章の手順 3a・7 章の 16。

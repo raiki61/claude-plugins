@@ -3,7 +3,7 @@
 - 状態: 廃止（2026-12-22。決めの対象だった works を 2026-12-09 に消した）
 - 日付: 2026-09-28
 - 決めた人: 人（darkfactory の自分食い run 46 の依頼と、修正前の関所の答え (4)(5)）
-- 実装: 作業枝で済み（[works の手順書](https://github.com/raiki61/claude-plugins/blob/77d4e1fa/works/skills/works/SKILL.md)）
+- 実装: 作業枝で済み（[works の手順書](https://github.com/raiki61/claude-plugins/blob/c5cb1bc6/works/skills/works/SKILL.md)）
 
 ## 文脈
 
@@ -15,7 +15,7 @@
 
 - /works の入口は依頼を分類しない。何を直すか・どう直すかはラインの判定が単位ごとに決める。
 - description は「何をするか」と「いつ使うか」だけにし、ラインの内部の段の列は書かない（正本は darkfactory.yaml と設計の文書）。
-- [0010](0010-judgment-entry-for-fix-requests.md) の使い分け（直接直すのは誤字・コメント・文言だけ）は、works の入口には掛けない。/works に来た依頼は、誤字の直しでも入口で振り分けずにラインへ流す。0010 は置き換えない（0010 の使い分けを持っていた graphloops の review-graph の手順書は 2026-10-19 に消した。最後の形は https://github.com/raiki61/claude-plugins/tree/58c6d08b/graphloops/skills/review-graph ）。
+- [0010](0010-judgment-entry-for-fix-requests.md) の使い分け（直接直すのは誤字・コメント・文言だけ）は、works の入口には掛けない。/works に来た依頼は、誤字の直しでも入口で振り分けずにラインへ流す。0010 は置き換えない（0010 の使い分けを持っていた graphloops の review-graph の手順書は 2026-10-19 に消した。最後の形は https://github.com/raiki61/claude-plugins/tree/d73ad53d/graphloops/skills/review-graph ）。
 
 ## 比べた案
 

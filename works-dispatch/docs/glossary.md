@@ -49,7 +49,7 @@ works-dispatch の画面（`--board`）・コマンドの出力・エラーの�
 
 ## 前の語を残す所
 
-- works-dispatch の外（ルートの `CLAUDE.md`・`.claude/company.toml` の役の本文・ルートの `scripts/`・`tests/`・ほかのプラグインの今も使う文）は、タスク 2a5eda で揃えた（main の a897e3b5）。過去の記録（決めた ADR の本文・日付の付いた `docs/specs` と `docs/trials`・`docs/reform/ledger.md` の過去の回）は、書いた時の語のまま残す。
+- works-dispatch の外（ルートの `CLAUDE.md`・`.claude/company.toml` の役の本文・ルートの `scripts/`・`tests/`・ほかのプラグインの今も使う文）は、タスク 2a5eda で揃えた（main の 0698a0e8）。過去の記録（決めた ADR の本文・日付の付いた `docs/specs` と `docs/trials`・`docs/reform/ledger.md` の過去の回）は、書いた時の語のまま残す。
 - 注記で過去のタスクを指す「頼み <番号>」と、業務改革の測りのスクリプト（`docs/reform/` の `*.py`）の「納品」は、前の語のまま残す。ルートの語の検査（`scripts/terms.py`）は、ファイルごとの件数の基準（`scripts/terms-baseline.json`）に入れて通す。
 
 ## 前の語を止める所

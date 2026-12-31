@@ -13,7 +13,7 @@
 2. 正本はリポジトリ直下の `libs/<名前>/` に集め、仕組みが預かる。使うプラグインは、ソースのルートの下の `vendor/` に写し、`from vendor import <名前>` で読む。
 3. 配り方は今の「写して印で揃える」を続ける。公式の symlink の道は Windows で壊れるので採らない。外への公開（PyPI・別のリポジトリ）はしない。
 
-## 棚卸し（2026-12-08、main 77b4650d）
+## 棚卸し（2026-12-08、main 89cd4fa1）
 
 読み取り専用のサブエージェントが、attention・convergence-loops・gates・tiers・works-dispatch・rent-or-buy・multi-account とルートの `scripts/` の Python とシェルを、役目ごとに集めた。2 つ以上のプラグインが同じ役目を持つかと、中身が慣用句を超えるかで分けた（標準の決まり 1）。
 
@@ -31,16 +31,16 @@
 ### プラグインに留める物と訳
 
 - 外のコマンドを起動する関数（attention の `extcmd.run`、gates の `_git`、convergence-loops の `comment_ratio.git`、works-dispatch の `gitcore.run_git`、multi_account_lib の `gh._run`）: 失敗の扱いが違う（落とす・空を返す・例外・呼ぶ物を外から渡す）。1 つに寄せると、どれかの振る舞いが変わる。2 つ目の使う側が同じ扱いを要るときに見直す。
-- JSON の状態の読み書き（works-dispatch の `limits_store`・`wakestate`、attention の `steps_io` など。`steps_io` は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb））: 数行で、各自の原子的な書き込みの上に書けば足りる。
+- JSON の状態の読み書き（works-dispatch の `limits_store`・`wakestate`、attention の `steps_io` など。`steps_io` は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 04eb45e9））: 数行で、各自の原子的な書き込みの上に書けば足りる。
 - フックの入力の読みと出力の形（gates の `gate_shell.py`、works-dispatch の `claudex.py`）: 出す物が違う（gates は止める判断、works-dispatch は会話に足す文）。
 - 会話の記録（transcript の `.jsonl`）の読み: 使う側ごとに読む項目が違う（attention は時刻、rent-or-buy は使用量、works-dispatch は待ちの数、tiers はサブエージェント）。
 - 標準出力を UTF-8 に替える 3 行: 慣用句（35 か所以上）。写すより書く方が安く、`scripts/sub-encoding.py` が形を見る。
 - `CLAUDE_CONFIG_DIR` の既定の 1 行（tiers・works-dispatch の一部）: claude_auth の `config_dir` と同じ意味だが、300 行のライブラリを写して 1 行を替える得が無い。
 - frontmatter と TOML の読み: 形が違う（TOML・YAML に近い `---`）うえ、attention は 3.9 のために TOML を自分で読む。
 - herdr の呼び出し（works-dispatch）・語の検査の辞書（works-dispatch の `terms.py`。ルートの `scripts/terms.py` は importlib で正本を読み、写さない）・時刻の読み: 使う側が 1 つか、標準ライブラリで足りる。
-- attention の `steps/world/copied/`: ほかのリポジトリ（works-factory）の commit を固めた写しで、台帳 `COPIED_FROM` が sha256 で見る。このリポジトリの中の写しとは別の決まり（標準の決まり 6 の「このリポジトリの外」）。2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）。
+- attention の `steps/world/copied/`: ほかのリポジトリ（works-factory）の commit を固めた写しで、台帳 `COPIED_FROM` が sha256 で見る。このリポジトリの中の写しとは別の決まり（標準の決まり 6 の「このリポジトリの外」）。2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 04eb45e9）。
 
-### 2 回目の棚卸し（2026-12-08、main d3bd99c6、タスク c4863e）
+### 2 回目の棚卸し（2026-12-08、main 729dbacc、タスク c4863e）
 
 重なりの照合は字面の重なりを 0 組と言うので、字面が違っても同じ役目の小さな関数が 2 つ以上のプラグインに在るかを、役目ごと（gh の呼び出し・外のコマンドの起動・コマンドと Python の探し方・時刻・ファイルへの書き出し・設定の読み）に読み取り専用のサブエージェントで集めた。決め方は「目的を満たし、全体がより簡潔か」と標準の決まり 1。
 
@@ -48,7 +48,7 @@
 - gates の初見読みの読み手がアカウントを選ぶ `coldread_reader.py` の `direct_accounts` は、multi_account_lib（既に在るライブラリ）と同じ役目を自前で持つ。gates の受け持ちなので、写しに替えるかを点検に頼んだ（タスク 20261208-124255-072d8b）。
 - 留めた物と訳:
   - gh の呼び出し（attention の `ghcli.gh`・`gh_try`・`gh_json`、gates の `Screen.gh`、works-dispatch の `ghx`）と、外のコマンドの起動（attention の `extcmd.run`、works-dispatch の `cmdrun.run`、tiers の `_run_apart` など）: 1 回目と同じで、失敗の扱い（止める・空・None・例外）と待つ時間が呼ぶ側ごとに違う。
-  - attention の `reflect_github.gh_env`: multi_account_lib の `gh.gh_env` と同じ役目だが、鍵が取れないときは止めずに今のアカウントのまま進む（ライブラリは例外）。2 行のために 5 本のパッケージを写すと、全体が大きくなる。2026-12-22 に /reflect ごと消した（タスク 8fecf7。消す前の形は commit c2eafca8）。
+  - attention の `reflect_github.gh_env`: multi_account_lib の `gh.gh_env` と同じ役目だが、鍵が取れないときは止めずに今のアカウントのまま進む（ライブラリは例外）。2 行のために 5 本のパッケージを写すと、全体が大きくなる。2026-12-22 に /reflect ごと消した（タスク 8fecf7。消す前の形は commit 1cea2b3f）。
   - 時刻の読み（ISO 8601 の字を時刻にする関数が works-dispatch・attention・rent-or-buy に 9 つ）: どれも標準ライブラリの `datetime.fromisoformat` の上の 1〜2 行で、返す形（Unix 時刻・その地の時刻・UTC）が呼ぶ側ごとに違う。末尾の `Z` を書き換える行は、3.9 で動く attention にだけ要る。
   - 期間の表示（works-dispatch の `limits._left`・`todoview.age`、multi_account_lib の `ranking.left`）: 言い方が違う（英字の短い形・日本語の 1 単位・時間と分）。
   - 原子的な書き込みとファイルのロック: 1 回目のとおり（`libs/filex/` を作らない）。ほかのプラグインが works-dispatch の `dispatch/filex.py` の関数を写していない。
@@ -56,9 +56,9 @@
   - frontmatter の読み: 1 回目のとおり形が違う（TOML の `+++` と YAML に近い `---`）。
   - works-dispatch の中で同じ役目の物（tiers と rent-or-buy の入口を探す `tierx.locate`・`rentx.locate`、JSON の状態を読む `limits_store.read_json`・`wakestate.read_json`）: 使う側が 1 つのプラグインなので、ライブラリの話ではない。後に works-dispatch の中で 1 つずつに寄せた（タスク 8a91a7）。入口の探し方のうち共通の所（リポジトリの checkout の隣と、Claude Code の入れた物の控え `installed_plugins.json` が指すフォルダを見る）は `installed.plugin_bin`、JSON の状態の読みは works-dispatch の `dispatch/filex.py` の `read_dict` にした。tiers の入口だけは、その前に PATH も探し、控えで決まらなければ入れた版のフォルダのうち更新日時のいちばん新しい物を使う。tiers は依存で、見つからないと `--check` が止まるため。rent-or-buy は無くても決まった数で動くので、控えに無いフォルダ（外した後の残り）は使わない。
   - gates の中で同じ役目の物も、同じ目で gates の中の 1 つずつに寄せた（タスク 19c87d）。JSON の控えの読みは `coldread_common._read_dict`、git の起動は `coldread_common._git`、一時のファイルを経た書き出しは `coldread_common._replace_text`。寄せた所と寄せなかった訳は gates の `docs/hooks-layout.md` の「重なりを寄せた所と、寄せなかった所」。
-  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口〔/check-world の側は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 47c69ebb）〕・会話の記録の行の字の読み・GitHub の検索のページ送り〔2026-12-22 に /reflect・/milestone-map と一緒に消した（タスク 8fecf7。消す前の形は commit c2eafca8）〕など）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
+  - attention の中で同じ役目の物（VS Code の server のフォルダの場所・標準出力だけを取るコマンドの起動・/check-world と /my-turn の git の呼び口〔/check-world の側は 2026-12-14 に /check-world ごと消した（タスク 90de0f。消す前の形は commit 04eb45e9）〕・会話の記録の行の字の読み・GitHub の検索のページ送り〔2026-12-22 に /reflect・/milestone-map と一緒に消した（タスク 8fecf7。消す前の形は commit 1cea2b3f）〕など）: これも使う側が 1 つのプラグインなので、attention の中で 1 つずつに寄せた（タスク ded914）。寄せた物と、呼ぶ側ごとに振る舞いが違うので寄せなかった物の訳は、attention の `docs/code-layout.md` の「同じ役目の小さな関数」。
 
-### 3 回目の棚卸し（2026-12-27、main d6fceed5、タスク 24c666）
+### 3 回目の棚卸し（2026-12-27、main c2ce3aad、タスク 24c666）
 
 works-dispatch の `dispatch/kit/`（タスク 24c666）・attention の `scripts/lib/kit/`（タスク bf30b1）・gates の `hooks/coldread_lib.py`（タスク 0c02ba）に、各々の使い回せる部品を集めた後に、役目の重なる物を読み比べた。`libs/` へ切り出した物は無い。どれも、ほかのプラグインの関数を写そうとした物でも、重なりの照合（`scripts/code-dirt.sh`）が重なりを出した物でもない（標準の決まり 1 の、切り出す時に当たらない）。物ごとの違いは次のとおり。
 
@@ -111,7 +111,7 @@ works-dispatch が既に `dispatch/vendor/` に claude_auth と multi_account_li
 3. **点検: gates を新しい形にする**（見込み 1 本。1 の後）。claude_auth の写しを `hooks/vendor/` へ（pick-python の写しは run-python.sh と引き合うので 1 で移す）。`tach.toml` に置き場を書く。
 4. **見直し: convergence-loops の `run-python.sh` を pick-python の写しに替える**（見込み 1 本。1 の後）。
 5. （取り消した）tiers と rent-or-buy の原子的な書き込みを works-dispatch の `filex.py` の写しに替える段は、`libs/filex/` を作らないので取り消した。
-6. **作業: `scripts/shared-copies.py` に項目を足す**（見込み 1 本。1〜4 と順を問わない。624c8f98 で入った）。写しが `vendor/` の下に在ること（今そうでない写しは基準の一覧に載せ、移したら一覧から消す。消し忘れも赤）と、パッケージの正本のフォルダの写しに欠けたファイルが無いこと（今は、ある使う側に正本のフォルダの一部だけが写っていても、ほかの使う側に写しが在れば組が 2 つ以上になって通る）。後で外した（タスク f93062。置き場は汚れの照合の jscpd が止め、パッケージの欠けは写し先の無い組の検査と CI の試験に任せる。[標準の台帳](../standards/README.md)の 11-6）。
+6. **作業: `scripts/shared-copies.py` に項目を足す**（見込み 1 本。1〜4 と順を問わない。56e1e238 で入った）。写しが `vendor/` の下に在ること（今そうでない写しは基準の一覧に載せ、移したら一覧から消す。消し忘れも赤）と、パッケージの正本のフォルダの写しに欠けたファイルが無いこと（今は、ある使う側に正本のフォルダの一部だけが写っていても、ほかの使う側に写しが在れば組が 2 つ以上になって通る）。後で外した（タスク f93062。置き場は汚れの照合の jscpd が止め、パッケージの欠けは写し先の無い組の検査と CI の試験に任せる。[標準の台帳](../standards/README.md)の 11-6）。
 
 ## 使う側で直す所
 

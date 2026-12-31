@@ -33,5 +33,5 @@
 
 ## 出どころ
 
-- リポジトリの中: [計画文書の手順 2](https://github.com/raiki61/claude-plugins/blob/d91b016af/docs/graphloops-rearchitecture.md#手順-2-写させない新旧で共有)。0.21.0（82deb2e）。
+- リポジトリの中: [計画文書の手順 2](https://github.com/raiki61/claude-plugins/blob/e31cde29d/docs/graphloops-rearchitecture.md#手順-2-写させない新旧で共有)。0.21.0（bfab3b8）。
 - 記録した時点の出どころ（リポジトリの外の作業メモ。消えうる）: 計画版の 3 章の手順 2。

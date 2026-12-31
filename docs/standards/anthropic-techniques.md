@@ -90,7 +90,7 @@ my_notes（持ち主の、このリポジトリとは別のノートのリポジ
      - `claude -p` で起動する確かめを、1 つの直しにつき前の版と直した版の 1 回ずつより多く走らせる
      - 基準の `--update` を訳なしに打つ
    - 直す案: CONTRIBUTING.md の「review-loop が読む検証のツール（このリポジトリの宣言）」の決め（固有の宣言は CONTRIBUTING に置き、配る REVIEW.md には書かない）のまま、短い一覧を足す。
-   - 費用 S。入った（77864bcc。説明書 20261130-095851-78c438）。
+   - 費用 S。入った（87b19205。説明書 20261130-095851-78c438）。
    - 元の技: anthropic-sdk-go と anthropic-cli の REVIEW.md。
 9. **外のプラグインへの依存の、名前が消えたことに気づく。**
    - 当てる先: convergence-loops/.claude-plugin/plugin.json

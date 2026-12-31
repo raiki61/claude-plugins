@@ -11,7 +11,7 @@
   `write_broken_records`）。検査は [test_review_record.py](test_review_record.py) の 1 か所になった
 - 条件 1（台帳）: 台本の検査 174 件の全部に行き先が在った。消す前は `tests/py/ledger.py` が台本の行と表（[review_record_cases.py](review_record_cases.py) の
   `CASES`）を突き合わせ、台帳の表をこのファイルに刷っていた。表は同じ中身を `CASES` の `was`（台本の説明文）と `id`（行き先の node id の
-  `[…]` の中）が持つので、ツールと一緒に消した。消す前の表は https://github.com/raiki61/claude-plugins/blob/4136a943/tests/py/MIGRATION.md
+  `[…]` の中）が持つので、ツールと一緒に消した。消す前の表は https://github.com/raiki61/claude-plugins/blob/9d5ca6c1/tests/py/MIGRATION.md
 - 条件 4（被覆）: 含まれた。https://github.com/raiki61/claude-plugins/actions/runs/48235391510 （commit 783e4df0、coverage.py 7.16.1）で、
   台本のセクションが検証器と部品 6 本の中で通した 837 行が、全部この置き場の通した行に含まれた（はみ出し 0 行・終了 0）。赤の腕は同じ回の
   旧い側の測りに当て、`test_review_record.py::test_validator[unreadable]` を外すと `record_common.py:91`（記録を開けない時の行）が
@@ -29,8 +29,8 @@
 - 消した物: `tests/run/40-gates-coldread.sh`・`50-coldread-reply.sh`・`60-coldread-holes-and-gates.sh`（searchgate と waitgate の unittest の一式の
   起動は `40-gates-suites.sh` に残した）、`70-attention-plugins.sh` のケースの台本の起動、`80-repo-lint.sh` の shellcheck の外の検査。1 件だけを
   起動する台本 `tests/coldread-case.sh`・`destgate-case.sh`・`coldread-raise-case.py` も消した。消す前の形は
-  https://github.com/raiki61/claude-plugins/tree/e4954bd3/tests/run
-- 条件 1（台帳）: 台本の検査の説明の字を、行き先の表の行（pytest の id）か、試験の docstring の 1 行に写した。`python3 tests/removed-tests.py e4954bd3` が、
+  https://github.com/raiki61/claude-plugins/tree/b2e1f71b/tests/run
+- 条件 1（台帳）: 台本の検査の説明の字を、行き先の表の行（pytest の id）か、試験の docstring の 1 行に写した。`python3 tests/removed-tests.py b2e1f71b` が、
   行き先の行に字が写っていない説明だけを出す。出る 5 件の行き先は次のとおり（「catchup --switch」は表の行ごとに説明を組み立てていた検査、ほかの 4 件は 1 件の検査を複数の試験に分けた物）
   - 「attention 3 本: --out は値を取らず…」→ `test_attention_cases.py` の `test_out_takes_no_value`・`test_the_section_lines_stop_at_the_mark`・`test_the_report_file_is_only_for_its_owner`
   - 「catchup --switch: $cs_desc」（表を回す行）→ `test_attention_cases.py` の表の行（説明ごとに 1 行）
