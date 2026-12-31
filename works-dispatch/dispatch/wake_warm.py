@@ -114,7 +114,7 @@ class Terms:
 
 class Warm:
     """keepalive の時計（タスク番号の設計の 3.4）。仕事が終わらないままターンを終えた会話に、プロンプトキャッシュの寿命が切れる
-    前に、会社の形の keepalive の文を渡す（wake.watch の idle）。会話の記録（transcript_path）にターンの行（人の文か答え。type が user か assistant）が
+    前に、会社の形の keepalive の文を渡す（wake.watch の idle）。会話の記録（transcript_path）にターンの行（人の文か答え。chat_talk.turn_row。モデルに渡らないコマンドの行は数えない）が
     足されたら、会話が動いた（裏の処理の知らせや人の文でターンが始まった）ので、この待ちでは送らない（そのターンの終わりに張り直した
     待ち受けが、その時の属性とログで決める。会話が動いたのは送らなくてよい形なので、ログには書かない）。ターンの行でない行（手が空いた
     会話の要約 away_summary など）では止めない（wakestate.turned）。
