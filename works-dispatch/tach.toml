@@ -334,7 +334,7 @@ depends_on = ["kit", "wakenames"]
 
 [[modules]]
 path = "wakestate"
-depends_on = ["deptattrs", "kit", "wakenames"]
+depends_on = ["deptattrs", "kit", "ports", "wakenames"]
 
 [[modules]]
 path = "wakemark"
@@ -635,7 +635,7 @@ depends_on = ["config", "convos", "deptattrs", "ghx", "gitx", "leftovers", "node
 # 窓口が持ち主と話している間かと、話が途切れたときに 1 度知らせる口（stops と wake_wait が読む）
 [[modules]]
 path = "talkpause"
-depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "relays", "wakenames"]
+depends_on = ["deptattrs", "gitx", "installed", "kit", "nodes.deliver", "nodes.provision", "nodes.wake", "placeattrs", "ports", "relays", "wakenames", "wakestate"]
 
 [[modules]]
 path = "unstick"

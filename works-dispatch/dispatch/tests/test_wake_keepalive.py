@@ -138,6 +138,26 @@ class Keepalive(unittest.TestCase):
         self.clock[0] += 210
         self.assertEqual(warm(), "（keepalive）")   # ターンの行でない行だけなら送る
 
+    def test_only_rows_that_can_move_a_turn_count_as_turn_rows(self) -> None:
+        def user(content: object, **row: object) -> str:
+            return json.dumps({"type": "user", "message": {"content": content}, **row})
+        for text in ("<command-name>/reload-plugins</command-name>", "<local-command-caveat>…", "<local-command-stdout>…"):
+            for content in (text, [{"type": "text", "text": text}]):
+                with self.subTest(content=content):
+                    self.assertFalse(chat_talk.turn_row(user(content)), "モデルに渡らないコマンドはターンを始めない")
+        for line in (user("続けて"), user("Stop hook feedback: …", isMeta=True), user("<task-notification>…"), user("引用: <command-name>"),
+                     user([{"type": "tool_result", "content": "x"}]), json.dumps({"type": "user"}),
+                     json.dumps({"type": "assistant", "message": {"content": "<command-name>"}})):
+            with self.subTest(line=line):
+                self.assertTrue(chat_talk.turn_row(line))
+
+    def test_a_reload_typed_after_the_turn_does_not_stop_the_keepalive(self) -> None:
+        warm = self.warm()
+        self.add({"type": "user", "isMeta": True, "message": {"content": "<local-command-caveat>…"}})
+        self.add({"type": "user", "message": {"content": "<command-name>/reload-plugins</command-name>"}})
+        self.clock[0] += 210
+        self.assertEqual(warm(), "（keepalive）")
+
     def test_it_sends_while_the_window_shows_the_talk_working_on_its_background_work(self) -> None:
         # herdr は裏の処理が動く間、ターンを終えた会話も working と出す。窓の状態を見ていた版は 1 本も送らなかった（f55a1b）
         with mock.patch.object(wake_window, "talk_window", side_effect=AssertionError("窓は見ない")), \

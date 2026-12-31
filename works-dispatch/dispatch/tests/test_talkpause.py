@@ -156,7 +156,7 @@ class TalkPause(unittest.TestCase):
     def test_a_local_command_typed_after_the_turn_does_not_swallow_the_notice(self) -> None:
         self.talked(said(self.now - 60, **HUMAN))
         pause = given(self.pause())
-        self.add(said(self.now, isMeta=True), said(self.now, message={"content": "<command-name>/reload-plugins</command-name>"}),
+        self.add(said(self.now, isMeta=True, message={"content": "<local-command-caveat>…"}), said(self.now, message={"content": "<command-name>/reload-plugins</command-name>"}),
                  {"type": "system", "subtype": "local_command"})
         self.now += talkpause.PAUSE
         self.assertIn("ask a1", given(pause()))

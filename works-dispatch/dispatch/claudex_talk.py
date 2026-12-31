@@ -277,17 +277,34 @@ def human_times(path: str, mark: str) -> tuple[list[float], bool]:
     return sorted(times), told and bool(times)
 
 
-def resumed_since(path: str, pos: int) -> bool:
-    """会話の記録の pos バイト目より後に、会話が再開した印（本体の会話の答えか、出どころの在る文）の行が足されたか。wakestate.turned と違い、
-    モデルに渡らないコマンド（/reload-plugins・/model など。user の行を足すが origin を書かず、ターンも始めない。2026-12-31 に 2.1.358 の
-    記録で読んだ）の行は数えない。origin を書く版の記録だけに使う。記録が読めなければ偽。"""
+TURN_ROWS = ("user", "assistant")   # 会話の記録の行のうち、ターンが動いた印の type（人の文・知らせ・ツールの結果と、答え）
+# 窓に打った /reload-plugins・/compact などのコマンドの行の字の頭。user の行だが、Claude Code が自分で済ませてモデルに渡さず、ターンを始めない。
+# origin の無い行をまとめて外さないのは、ターンを始める行（Stop フックの差し戻し・claude -p の文など）にも origin が無いため（2026-12-31 に、この機械の
+# 会話の記録 500 本で読んだ。2.1 系）
+COMMAND_ROWS = ("<command-name>", "<local-command-")
+
+
+def _command_row(row: TalkRow) -> bool:
+    """user の行が、モデルに渡らないコマンドの行（COMMAND_ROWS）か。"""
+    message = row.get("message")
+    texts = _texts(message.get("content")) if isinstance(message, dict) else []
+    return bool(texts) and texts[0].lstrip().startswith(COMMAND_ROWS)
+
+
+def turn_row(line: str | bytes) -> bool:
+    """会話の記録（transcript_path の JSONL）の 1 行がターンの行（type が TURN_ROWS）か。読めない行はターンの行と見ない。
+    ターンの行でない行（ターンの終わりのフックの要約・手が空いた会話の要約 away_summary など）と、コマンドの行（COMMAND_ROWS）は、会話が
+    止まっていても足される。モデルに渡るコマンド（スキルなど）で始まったターンは、続く答えの行で分かる。
+    サブエージェントの行（isSidechain）は本体の会話のターンでないので数えない。終えたターンの答えの行は Stop のフックより前に
+    書かれる（2026-10-24 に my_notes の調べものの記録の 17 回のターンの終わりで、答えの行が stop_hook_summary より前に在るのを見た）。"""
     try:
-        with open(path, "rb") as f:
-            f.seek(pos)
-            return any(row.get("type") == "assistant" or origin_kind(row) is not None
-                       for row in _own_rows(line.decode("utf-8", "replace") for line in f))
-    except OSError:
+        row = json.loads(line)
+    except ValueError:
         return False
+    if not isinstance(row, dict):
+        return False
+    talk = typing.cast("TalkRow", row)
+    return talk.get("type") in TURN_ROWS and not talk.get("isSidechain") and not (talk.get("type") == "user" and _command_row(talk))
 
 
 def project_places(home: str, folder: str) -> list[str]:

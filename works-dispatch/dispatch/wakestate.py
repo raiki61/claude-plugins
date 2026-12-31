@@ -14,12 +14,12 @@ import typing
 from kit import filex
 import deptattrs
 import wakenames
+from ports import chat_talk
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId, SessionId
     from gitcore import GitDir
     from taskcore.logs import InboxDir
-    from talktypes import TalkRow
     from porttypes import Payload
     from waketypes import CompactKept, IdleWait, LongWait, VacantState, WaitNote, WakePlan, WarmKept
 
@@ -127,26 +127,10 @@ LONG_WAIT = 3600   # --tree が「裏の処理を待ったまま動きが無い�
 STOP_GRACE = 600   # 会話が裏の処理を残してターンを終えたとき、その会話を止める（畳む・ほかのアカウントへ移す）のを待つ秒。過ぎたら裏の処理ごと
                    # 止める。畳むのは wake_check の _retire（--tree は、その倍を過ぎても終わりの印が残る部署を出す。finish_stuck）、移すのは
                    # wake_check の _move と movestop の _held（idle_wait）。裏の処理は会話の処理の子で、新しい会話へ引き継げない
-TURN_ROWS = ("user", "assistant")   # 会話の記録の行のうち、ターンが動いた印の type（人の文・知らせ・ツールの結果と、答え）
-
-
-def turn_row(line: str | bytes) -> bool:
-    """会話の記録（transcript_path の JSONL）の 1 行がターンの行（type が TURN_ROWS）か。読めない行はターンの行と見ない。
-    ターンの行でない行（ターンの終わりのフックの要約・手が空いた会話の要約 away_summary など）は、会話が止まっていても足される。
-    サブエージェントの行（isSidechain）は本体の会話のターンでないので数えない。終えたターンの答えの行は Stop のフックより前に
-    書かれる（2026-10-24 に my_notes の調べものの記録の 17 回のターンの終わりで、答えの行が stop_hook_summary より前に在るのを見た）。"""
-    try:
-        row = json.loads(line)
-    except ValueError:
-        return False
-    if not isinstance(row, dict):
-        return False
-    talk = typing.cast("TalkRow", row)
-    return talk.get("type") in TURN_ROWS and not talk.get("isSidechain")
 
 
 def turned(path: str | None, pos: int) -> tuple[bool, int]:
-    """会話の記録の pos バイト目より後に、ターンの行が足されたか。(足されたか, 次に読む位置)。書きかけの行（改行の無い終わり）は
+    """会話の記録の pos バイト目より後に、ターンの行（chat_talk.turn_row）が足されたか。(足されたか, 次に読む位置)。書きかけの行（改行の無い終わり）は
     次に回す。記録が読めなければ足されていないと見る。記録が縮んだ（作り直された）なら足されたと見る。"""
     if path is None:   # 記録の場所が分からない（EndedTurn の transcript）
         return False, pos
@@ -160,7 +144,7 @@ def turned(path: str | None, pos: int) -> tuple[bool, int]:
                 if not line.endswith(b"\n"):
                     break
                 pos += len(line)
-                if turn_row(line):
+                if chat_talk.turn_row(line):
                     return True, pos
     except (OSError, TypeError, ValueError):
         return False, pos

@@ -121,7 +121,7 @@ def held_text(turn: Turn, attrs: deptattrs.Attrs, talk: Talk, late: bool = False
 
 class Pause:
     """話が途切れたら、窓口の会話に待たせた物（held_text）を 1 度だけ知らせる口（wake.watch の idle）。知らせるのは、話が途切れたと見る時刻
-    （ターンの終わりがそれより後なら、SETTLE 秒後）の周。張った時から会話が再開していれば（chat_talk.resumed_since）何もしない（そのターンの
+    （ターンの終わりがそれより後なら、SETTLE 秒後）の周。張った時から会話が再開していれば（wakestate.turned）何もしない（そのターンの
     終わりの待ち受けが決め直す。持ち主が話を続けていれば、その発言から数え直す）。待たせた物が無ければ知らせない。"""
 
     def __init__(self, turn: Turn, talk: Talk, path: str, sight: placeattrs.Sight = placeattrs.Sight()) -> None:
@@ -135,8 +135,9 @@ class Pause:
         if self.done or self.sight.now() < self.due:
             return None
         self.done = True
+        import wakestate   # 待ち受けだけが使う（Stop フックが読む物を増やさない）
         try:
-            if chat_talk.resumed_since(self.path, self.pos):
+            if wakestate.turned(self.path, self.pos)[0]:
                 return None
             return held_text(self.turn, self.sight.attrs_of(self.turn.got["cwd"]), self.talk, self.late)
         except Exception as e:  # 知らせを作れなくても待ち受けは止めない（止めると順番待ちを渡す者が居なくなる）。訳は待ち受けの出力に残す
