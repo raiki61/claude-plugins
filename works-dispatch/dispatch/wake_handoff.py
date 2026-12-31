@@ -272,7 +272,7 @@ def held_back(turn: Turn, attrs: deptattrs.Attrs, urgent: bool = False, at_rest:
     会話の中身と裏の処理を守るために止めるのは次の 2 つで、守れる時だけ効く。
     - 保留のタスクが在る（company.parked。起動し直すと、保留の答えを返す会話の中身が消える）: 急ぐ移し（urgent。人の予約・時間帯・選ばない線）は
       止めない。人が頼んだ移しか、待っても上限か時間帯で止まって --move --if-limited が移すので、止めても中身は残らない。区切り（at_rest。会話が
-      --rest を打ったターンの終わり）も止めない。止めても /clear で空にする。新しい会話は、保留のタスクの一覧と返し方を始まりに受ける（role_hook.parked_text）。
+      --rest を打ったターンの終わり）も止めない。止めても /clear で空にする。新しい会話は、保留のタスクの一覧と返し方を始まりに受ける（roleparked.parked_text）。
     - 裏の処理が残る: 急ぐ移しは止めない（猶予を wake_check の _move が測る）。"""
     got = turn.got
     if attrs.parked and not (urgent or at_rest):

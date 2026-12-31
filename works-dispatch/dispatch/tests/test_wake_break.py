@@ -18,7 +18,6 @@ import installed
 import movetext
 from deptattrs import Attrs
 import placeattrs
-import role_hook
 import wake_check
 import wake_compact
 import wake_handoff
@@ -28,6 +27,7 @@ import wake_window
 import wake_spawn
 import unstick
 import rolelaunch
+import roleparked
 import roleseat
 import wakemark
 import wakenames
@@ -78,7 +78,7 @@ class HookBreak(HookBase):
         self.assertEqual(w.writes[0], keys.CLEAR)
         attrs = self.g.worktree_attrs(self.place)
         self.assertNotIn(wakenames.REST, attrs)
-        self.assertIn("タスク番号 c1", role_hook.parked_text(Attrs.of(attrs)))
+        self.assertIn("タスク番号 c1", roleparked.parked_text(Attrs.of(attrs)))
 
     # 決まり: 手で起動して席を取った会話（roleseat.hand_seat）は、起動した設定を機械が知らないので、会社の形の起動の設定と違えば次の
     # タスクを渡す前に起動し直す。前の会話が会社の形と同じ値で起動していても、前の会話で起動し直さずに残した値が今の値でも同じ

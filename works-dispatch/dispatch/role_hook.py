@@ -2,7 +2,7 @@
 """SessionStart のフック: 会話を起動した場所が部署か本社の窓口（--desk）なら、その役の本文を会話の指示に足す（会社の形の設計 4.8）。
 このファイルは入口（main・prompt）と、足す文を組む処理（text_for・hint_for・changed など）を持つ。会社の形からその場所の役の値を読む部品は
 roleshape.py、会話の席の取り合い（refresh_session・second_talk・stand_down・seated）は roleseat.py、開いた持ち主の問いの文（owner_open）は
-roleopen.py に在る。
+roleopen.py、保留のタスクの一覧の文（parked_text）は roleparked.py に在る。
 
 起動した場所（フックの入力の cwd）の部署の属性 company.role（git config --worktree）を読み、会社の形（tree.read_info の読み方。
 origin の既定のブランチに commit された .claude/company.toml、無ければ元の clone の作業ツリーの物、無ければ設定の置き場の companies/ の
@@ -202,7 +202,10 @@ def compose(root: str, info: Info, shape: Shape, attrs: deptattrs.Attrs, head_of
     problems = info.get("problems", []) + shape["problems"]
     if problems:
         text += f"\n（会社の形を読めない所がある: {problems[0]}）"
-    return text + parked_text(attrs)
+    if not attrs.parked:
+        return text
+    import roleparked
+    return text + roleparked.parked_text(attrs)
 
 
 def commands_text(dept: str, ephemeral: bool, desk: bool = False) -> str:
@@ -227,24 +230,6 @@ def commands_text(dept: str, ephemeral: bool, desk: bool = False) -> str:
             lines.append(f"- 終わりの印（結果報告して main に入れ終えたら）: {installed.RUN} --done")
     return ("\n\nworks-dispatch のコマンド（この字のまま打つ。打つ前にスキル /works-dispatch:dispatch や別ファイルを読まない。"
             "断られたら出力の訳どおりに直して打ち直し、それで直せないときと、ほかのコマンドを打つときだけスキルを読む）:\n" + "\n".join(lines))
-
-
-# 保留にしたタスクの行の頭（役の本文の控え〔_digest〕は、ここから後ろを見ない）
-PARKED_HEAD = "\n\nこの部署が回答待ちのまま保留にしたタスク（今のタスクとは別。ログでは回答待ちのまま閉じていない）:\n"
-
-
-def parked_text(attrs: deptattrs.Attrs) -> str:
-    """保留にしたタスク（--wait --park）が在れば、会話の始まりに足す行。/clear の後の会話も、回答待ちのタスクと返し方を知る。"""
-    if not attrs.parked:
-        return ""
-    from nodes import deliver
-    parked = deliver.parked_of(attrs)
-    if not parked:
-        return ""
-    lines = [f"- タスク番号 {p['id']}（依頼元 {p.get('boss') or '-'}。{p.get('why') or '-'}）" for p in parked]
-    return (PARKED_HEAD + "\n".join(lines)
-            + f"\n答えが出たら、要約を書いて {installed.RUN} --deliver <要約のファイル> --for <タスク番号> でその依頼元へ返す"
-            + "（本文は依頼元の受信箱の <タスク番号>-ask.md）")
 
 
 # 上限を超えた文の頭に足す 1 行（会話には頭の chat.CONTEXT_PREVIEW 字しか入らないので、ここで置き場のファイルを読ませる）
@@ -302,10 +287,11 @@ def seen_path(sid: SessionId, env: Mapping[str, str] = os.environ) -> str:
 
 
 def _digest(text: str) -> str:
-    # 保留のタスクの行（parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
+    # 保留のタスクの行（roleparked.parked_text）は除く。保留はこの会話が --wait --park と --deliver --for で増やし減らすので、変わっても役の本文を
     # 足し直さない（足し直すと、替わっていない役の本文が CHANGED_HEAD の下にもう一度全部入る）。コマンドの頭（RUN）も、版とアカウントの
     # 置き場が入るだけで中身は同じなので除く
-    return hashlib.sha256(text.split(PARKED_HEAD, 1)[0].replace(installed.RUN, "<RUN>").encode("utf-8")).hexdigest()
+    import roleparked
+    return hashlib.sha256(text.split(roleparked.PARKED_HEAD, 1)[0].replace(installed.RUN, "<RUN>").encode("utf-8")).hexdigest()
 
 
 def _given(sid: SessionId, text: str, env: Mapping[str, str]) -> bool:
@@ -446,14 +432,19 @@ def _role_text_or_hint(payload: Payload, cwd: str, env: Mapping[str, str], attrs
     return text, dept
 
 
+def seat_line(attrs: deptattrs.Attrs) -> str:
+    """本社の窓口の会話が会話の id を替えたときに、席を引き継いだと知らせる行。"""
+    return (f"\n（窓口 {attrs.name or '-'} の席はこの会話に引き継いだ: 属性の会話の id（company.session）をこの会話の id に"
+            "書き直した。--desk を打ち直さなくてよい）")
+
+
 def _append_notes(text: str | None, cwd: str, attrs: deptattrs.Attrs, flags: _Flags) -> str | None:
     """本文の後ろに、席の引き継ぎ・TMPDIR の行を足す。flags は (部署の会話か, 会話の id を書いたか, TMPDIR の置き場)。"""
     dept, wrote_session, tmp = flags
     if text and wrote_session and gitx.is_main_worktree(cwd) is True:
         # 本社の窓口の会話が /clear などで会話の id を替えた: 席はこのフックが引き継いだと会話に知らせる（窓口が空にした後に毎回
         # --desk --dry-run を打って確かめなくてよい。c52730 の 6）
-        text += (f"\n（窓口 {attrs.name or '-'} の席はこの会話に引き継いだ: 属性の会話の id（company.session）をこの会話の id に"
-                 "書き直した。--desk を打ち直さなくてよい）")
+        text += seat_line(attrs)
     if text and dept and tmp:
         text += "\n\n" + tmpdir_note(tmp)
     return text

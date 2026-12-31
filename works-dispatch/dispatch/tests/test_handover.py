@@ -23,7 +23,7 @@ from kit import filex
 import gitx
 import deliver_close
 import roster
-import role_hook
+import roleparked
 import deliver_target
 import wakemark
 import wakenames
@@ -751,8 +751,8 @@ class Park(unittest.TestCase):
         self.assertEqual([(p["id"], p["boss"], p["boss-inbox"]) for p in parked], [("c1", "段取り", self.inbox)])
         state = {k: t["state"] for k, t in ledger.build(deliver.records(self.inbox))["tasks"].items()}
         self.assertEqual(state.get(AskId("c1")), "waiting")
-        self.assertIn("c1", role_hook.parked_text(Attrs.of(attrs)))
-        self.assertIn("--for <タスク番号>", role_hook.parked_text(Attrs.of(attrs)))
+        self.assertIn("c1", roleparked.parked_text(Attrs.of(attrs)))
+        self.assertIn("--for <タスク番号>", roleparked.parked_text(Attrs.of(attrs)))
         # 今のタスクが無いので、--for 無しの結果報告は止まる
         summary = pathlib.Path(self.root).parent / "sum.md"
         summary.write_text('+++\nopen = []\n+++\n## 結論\n答えた\n## 決め手\nhttps://example.com/a\n', encoding="utf-8")

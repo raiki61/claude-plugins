@@ -21,6 +21,7 @@ import gitx  # noqa: E402
 import installed  # noqa: E402
 import role_hook  # noqa: E402
 import roleload  # noqa: E402
+import roleparked  # noqa: E402
 from taskcore.ids import AskId
 
 if typing.TYPE_CHECKING:
@@ -33,8 +34,9 @@ SAMPLE_RUN = (f"{SAMPLE_HOME}/.local/share/mise/installs/python/3.14/bin/python3
               f"{SAMPLE_HOME}/.config-dir/plugins/cache/marketplace/works-dispatch/0123456789ab/dispatch/dispatch.py")
 SAMPLE_TMP = f"{SAMPLE_HOME}/.config-dir/jobs/01234567/tmp/tmpdir"
 SAMPLE_ROOT = f"{SAMPLE_HOME}/repository-name"   # 会社の形に name が無いとき、会社の名前は代表の clone のフォルダの名前になる
-# 上限より手前に引く余裕。会社の形に無い行（保留のタスク 1 件の行と前置きで約 400 字。席の引き継ぎの行は約 150 字）と、見本より長いパスの分
-MARGIN = 450
+# 上限より手前に引く余裕。会社の形から決まらない物の分: 保留のタスクの文（何件在っても roleparked.PARKED_LIMIT 字まで）と、見本より長いパスの分
+PATH_ROOM = 50
+MARGIN = roleparked.PARKED_LIMIT + PATH_ROOM
 LINE = chat.CONTEXT_LIMIT - MARGIN
 LABEL = "/".join(tree.INFO_FILE)   # 出す行と読めない所の訳に書く、会社の形のファイルの名前
 
@@ -63,10 +65,12 @@ def _attrs(info: Info, shape: Shape, dept: str, role_name: str) -> deptattrs.Att
 
 
 def sizes(info: Info, shape: Shape) -> list[tuple[str, int]]:
-    """会話ごとの (見出し, 足す文の字数)。"""
+    """会話ごとの (見出し, 足す文の字数)。窓口は、/clear の後に席を引き継いだ行の付く、長いほうの文で数える。"""
     out = []
     for label, attrs, desk in seats(info, shape):
         text = role_hook.compose(SAMPLE_ROOT, info, shape, attrs, head_office=desk).replace(installed.RUN, SAMPLE_RUN)
+        if desk:
+            text += role_hook.seat_line(attrs)
         out.append((label, len(text + "\n\n" + role_hook.tmpdir_note(SAMPLE_TMP))))
     return out
 

@@ -5,6 +5,7 @@
 # 待ち受けが 86 本・dispatch.py が 198 本を読んでいた（タスク a54539）。
 # 2026-12-28 に、値か訳かを返す型だけの部品 kit/outcome.py（標準の dataclasses だけを読む）を足し、それを読む口を 1 本ずつ上げた（タスク a77eab）。
 # 同じ日に、受けているタスクの属性をログに合わせる部品 taskmarks.py と startrows.py を足し、待つ段だけを 2 本上げた（ターンの終わりごとに合わせる。タスク 79629a）。
+# 2026-12-31 に、保留のタスクの一覧の文を role_hook.py から roleparked.py へ分け、部署の会話のフックの 2 つの口を 1 本ずつ上げた（タスク 27ccfa）。
 
 [[entry]]
 name = "発言の前（部署でない）"
@@ -15,12 +16,12 @@ modules = 22
 [[entry]]
 name = "発言の前（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "UserPromptSubmit", "--prompt"]
-modules = 44
+modules = 45
 
 [[entry]]
 name = "会話の始まり（部署）"
 run = ["dispatch/tests/dept_scene.py", "role_hook.py", "SessionStart"]
-modules = 44
+modules = 45
 
 [[entry]]
 name = "ターンの終わりの差し戻し（部署でない）"

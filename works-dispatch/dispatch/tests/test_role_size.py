@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import os
 import pathlib
 import unittest
 from unittest import mock
@@ -13,7 +14,7 @@ import installed
 import claudex
 import role_hook
 import rolesize
-from nodes import provision
+from nodes import deliver, provision
 
 SHAPE = '''
 name = "試しの会社"
@@ -132,21 +133,50 @@ class RoleSize(unittest.TestCase):
             with self.subTest(text[-20:]):
                 self.assertEqual(measured(text)[0], 1)
 
-    def test_the_count_is_the_text_the_hook_really_adds(self) -> None:
-        # 部署の会話の始まりにフックが出した文と、パスを見本に置き換えた字数が同じ
+    def started(self, text: str, desk: bool = False, parked: int = 0) -> str:
+        """会社の形 text の部署「調べ」か窓口（desk）の会話の始まりに、フックが出した文（パスは見本に置き換える）。parked は保留のタスクの件数。
+        窓口は /clear の後の会話で、席を引き継いだ行も付く。"""
         g, src, root = fakegit.world()
         fakegit.wire(self, g, role_hook)
-        place = g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
-        write(pathlib.Path(src) / ".claude" / "company.toml", shape())
-        provision.mark(place, src, {"role": "担当", "name": "調べ", "session": "s1", "lifecycle": "ephemeral"}, g)
-        job = scratch()
+        place = src if desk else g.add_worktree(str(pathlib.Path(root) / "dept"), "dept/a", "origin/main")
+        write(pathlib.Path(src) / ".claude" / "company.toml", text)
+        name, role = ("窓口", "窓口") if desk else ("調べ", "担当")
+        asks = [{"id": f"20261227-161046-{i:06x}", "boss": "依頼元" * 5, "why": "持ち主の\n答え待ち。" * 40} for i in range(parked)]
+        # 窓口は、属性の会話と同じ処理（pid。フックは会話の処理の子で走る）の、id の替わった会話
+        provision.mark(place, src, {"role": role, "name": name, "session": "s0" if desk else "s1", "pid": str(os.getpid()) if desk else None,
+                                    "lifecycle": None if desk else "ephemeral", deliver.PARKED: json.dumps(asks, ensure_ascii=False) if asks else None}, g)
         env = {"WORKS_DISPATCH_CONFIG": str(pathlib.Path(root).parent / "conf" / "dispatch.toml"), "TMPDIR": scratch(),
-               "CLAUDE_JOB_DIR": job, "CLAUDE_ENV_FILE": f"{scratch()}/env"}
+               "CLAUDE_JOB_DIR": scratch(), "CLAUDE_ENV_FILE": f"{scratch()}/env"}
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), swap(role_hook, "put_tmpdir", role_hook.put_tmpdir)(lambda *_: rolesize.SAMPLE_TMP):
-            role_hook.main(io.StringIO(json.dumps({"cwd": place, "session_id": "s1", "source": "startup"})), env)
-        text = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"].replace(installed.RUN, rolesize.SAMPLE_RUN)
-        self.assertIn(f"受け持ち 調べ（役 担当） {len(text):,}", measured(shape())[1])
+        with contextlib.redirect_stdout(out), swap(role_hook, "put_tmpdir", role_hook.put_tmpdir)(lambda *_: rolesize.SAMPLE_TMP), \
+                mock.patch.object(installed, "RUN", rolesize.SAMPLE_RUN):
+            role_hook.main(io.StringIO(json.dumps({"cwd": place, "session_id": "s1", "source": "clear" if desk else "startup"})), env)
+        said: str = json.loads(out.getvalue())["hookSpecificOutput"]["additionalContext"]
+        return said
+
+    def test_the_count_is_the_text_the_hook_really_adds(self) -> None:
+        # 会話の始まりにフックが出した文と、パスを見本に置き換えた字数が同じ
+        for label, desk in (("受け持ち 調べ（役 担当）", False), ("窓口（役 窓口）", True)):
+            with self.subTest(label):
+                self.assertIn(f"{label} {len(self.started(shape(), desk)):,}", measured(shape())[1])
+
+    def test_a_shape_on_the_line_stays_within_the_hook_limit_however_many_asks_are_parked(self) -> None:
+        for label, part, desk in (("受け持ち 調べ（役 担当）", "duty", False), ("窓口（役 窓口）", "desk", True)):
+            base = dict(rolesize.measure(placed(shape(**{part: "長"})))[0])[label]
+            full = shape(**{part: "長" * (rolesize.LINE - base + 1)})
+            self.assertEqual(measured(full)[0], 0)
+            for parked in (0, 1, 2, 3, 10, 1000):
+                with self.subTest(label, parked=parked):
+                    self.assertLessEqual(len(self.started(full, desk, parked)), claudex.CONTEXT_LIMIT)
+
+    def test_parked_asks_that_do_not_fit_are_counted_and_the_way_to_answer_stays(self) -> None:
+        for parked in (1, 2, 3, 10, 1000):
+            with self.subTest(parked=parked):
+                said = self.started(shape(), parked=parked)
+                shown = said.count("- タスク番号 2026")
+                self.assertGreaterEqual(shown, 1)
+                self.assertEqual(f"ほか {parked - shown} 件" in said, shown < parked)
+                self.assertIn("--for <タスク番号>", said)
 
     def test_the_shape_of_this_repository_fits(self) -> None:
         repo = DISPATCH.parent.parent

@@ -317,7 +317,7 @@ def _oversize_note(path: str) -> str | None:
     return (f"部署 {got.get('name') or got.get('place')} の会話に足す役の文が {chars:,} 字で、フックの上限"
             f" {chat.CONTEXT_LIMIT:,} 字を超えた（会話には頭の {chat.CONTEXT_PREVIEW:,} 字しか入らず、後ろの手順が落ちる）。"
             "会社の形の役の本文（instructions）・共通の本文（shared_instructions）・その部署の受け持ちの説明（[[skills]] の description）"
-            "のどれかを縮めるか、保留にしたタスク（--wait --park）を返して減らす")
+            "のどれかを縮める")
 
 
 def oversize(inbox: InboxDir) -> list[str]:

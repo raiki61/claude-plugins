@@ -586,13 +586,17 @@ path = "roleopen"
 depends_on = ["boardview", "deptattrs", "gitx", "inboxio", "nodes.deliver", "taskcore"]
 
 [[modules]]
+path = "roleparked"
+depends_on = ["nodes.deliver"]
+
+[[modules]]
 path = "role_hook"
-depends_on = ["cleankeep", "config", "deptattrs", "gitx", "health", "kit", "nodes.deliver", "nodes.role", "nodes.tree", "placeattrs", "ports", "roleopen", "roleseat", "roleshape", "tmproom", "installed", "taskcore"]
+depends_on = ["cleankeep", "config", "deptattrs", "gitx", "health", "kit", "nodes.role", "nodes.tree", "placeattrs", "ports", "roleopen", "roleparked", "roleseat", "roleshape", "tmproom", "installed", "taskcore"]
 
 # 段 8
 [[modules]]
 path = "rolesize"
-depends_on = ["deptattrs", "gitx", "installed", "nodes.role", "nodes.tree", "ports", "role_hook", "roleload", "taskcore"]
+depends_on = ["deptattrs", "gitx", "installed", "nodes.role", "nodes.tree", "ports", "role_hook", "roleload", "roleparked", "taskcore"]
 
 [[modules]]
 path = "autodesk"
