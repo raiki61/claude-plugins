@@ -22,10 +22,10 @@ import の向きは上から下だけで、import の向きを検査するツー
 外への口  ports（束ね役）  herdr（+ _call _argv）  claudex（+ _talk _proc _trust _price _hook _screen）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  kit/（使い回せる部品。cmdrun  filex  outcome  procx  py311  timex  winproc）  jsonio  config  known_keys  installed
+下回り  kit/（使い回せる部品。cmdrun  filex  outcome  procx  py311  timex）  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
-写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
+写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell・winproc のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
 流れの外のツール  limits（+ _probe _store _tabbar）  activity  terms ...（どの層にも入れない任意のツール）
 ```
 
@@ -247,7 +247,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `claudex_hook.py` — フックの入出力の JSON の形（イベントの名前・入力の読み方・文を足す答えと、ツールを止める答え）。
 - `claudex_screen.py` — 会話の画面の、入力フィールドの描かれ方と、そこに打たれた字の読み方。
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
-- `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。Windows では `kit/winproc.py` で読み、一時停止かと裏の Bash の数は読まない。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
+- `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。Windows では `vendor/winproc.py` で読み、一時停止かと裏の Bash の数は読まない。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
 - `claudex_price.py` — モデルごとの、キャッシュの書き込みと読みの値段の倍率の表。借りるか買うかの部品が答えないときに、keepalive を続けて送る本数の上限を決めるのに使う。`ports.chat_price`。
 - `gitx.py` — git への口（`Ports.git`）。ブランチ・commit・worktree を読む関数と、取り込み前の取り直し・ブランチを消すなどの書く関数を持ち、次の 3 本の名前を出し直す。
@@ -261,14 +261,13 @@ import の向きは上から下だけで、import の向きを検査するツー
 
 ### 下回り
 
-- `kit/` — 使い回せる部品の置き場（ライブラリの元。tach では 1 つのモジュール）。標準ライブラリだけを読み、works-dispatch の言葉（部署・会社の形・タスク）を知らない物だけを置く。使う側は `from kit import filex` の形で読み、各モジュールの `__all__` に在る名前だけを使う。2 つ目のプラグインが同じ関数を要るときに、リポジトリの `libs/` へ切り出す（docs/standards/shared-libraries.md の決まり 1）。
+- `kit/` — 使い回せる部品の置き場（ライブラリの元。tach では 1 つのモジュール）。標準ライブラリ（と、`procx` が Windows でだけ読むライブラリの写し `vendor/winproc.py`）だけを読み、works-dispatch の言葉（部署・会社の形・タスク）を知らない物だけを置く。使う側は `from kit import filex` の形で読み、各モジュールの `__all__` に在る名前だけを使う。2 つ目のプラグインが同じ関数を要るときに、リポジトリの `libs/` へ切り出す（docs/standards/shared-libraries.md の決まり 1）。
   - `kit/cmdrun.py` — 外のコマンドを起動して、終わりの値と出力を字（UTF-8。読めない字は置き換える）で受ける既定の起動（`cmdrun.run`）。コマンドが PATH に無ければ、名前と直し方を 1 行で持つ `outcome.CommandMissing` を上げる。外への口と `nodes/prs.py` が `_default_runner` の名前で持つ。
   - `kit/filex.py` — ファイルの原子的な書き込み・ロック・JSON と JSON Lines の読み書き・終わりだけの読み（`tail`）・パスの比べ（`same`・`inside`・`folded`）。
   - `kit/outcome.py` — 値を返せないときに、値の代わりに返す訳の型 `Refused`。値か訳のどちらか 1 つだけを返す関数の返り値の型は、組でなく `値の型 | Refused` にする。外のコマンドが無い誤り `CommandMissing` もここに在り、入口 `dispatch.py` の `main` が受けて 1 行で止める。口の誤り（`term.Error`・`chat.Error`）の一種にはしない（読めないときに注記を出して続ける所が受けると、コマンドが無いのに、一覧を確かめないまま属性を書いて成功で終わるため）。
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
   - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。フックの入口（`prcheck_hook.py` を除く）が一番先に読み、ImportError を受けたら、会話を止めない終了の値で終わる。`tomllib`（3.11 から）を使う部品は後で読むので、ここで確かめないと途中で落ちる。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
-  - `kit/winproc.py` — Windows の処理の一覧（`table`）・親の並び（`ancestors`）・起きた時刻（`started`）・居るか（`alive`）を、標準ライブラリの ctypes で Win32 の関数から読む（`ps` の代わり）。ほかの OS では空の答えを返す。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。
 - `known_keys.py` — 会社の形と dispatch の設定の、読む鍵と外した鍵の一覧。
@@ -313,6 +312,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `vendor/claude_auth.py` — 別プロセスの claude を起動するときに、認証だけを子の環境へ足す（正本はリポジトリの `libs/claude-auth/claude_auth.py`）。
 - `vendor/multi_account_lib/` — 複数アカウントの Claude Code と gh を使い分ける部品のライブラリ（正本は `libs/multi-account/multi_account_lib/`。設定の読み方 `settings`・使用率の控え `usage`・選び方 `ranking`・gh の鍵 `gh`）。使うモジュールを名指して import する。部品のコマンド `libs/multi-account/multi_account.py` は works-dispatch が起動しないので写さない。
 - `vendor/login_shell.py` — 利用者のシェル（POSIX はログインかつ対話のシェル、Windows は PATH と PowerShell）でコマンドが見つかるか（正本は `libs/login-shell/login_shell.py`。tiers の点検も同じ写しを使う）。`wiring.py` の始める前の確かめが、アカウントの起動コマンドを探すのに使う。
+- `vendor/winproc.py` — Windows の処理の一覧（`table`）・親の並び（`ancestors`）・会話の Claude Code までの並び（`claude_chain`）・起きた時刻（`started`）・コマンド行（`command`）・居るか（`alive`）を、標準ライブラリの ctypes で Win32 の関数から読む（`ps` の代わり。正本は `libs/winproc/winproc.py`。tiers の表示行も同じ写しを使う）。ほかの OS では空の答えを返す。
 - `vendor/__init__.py` — 空。`vendor` をほかの置き場の `vendor` と混ざらない普通のパッケージにする（docs/standards/shared-libraries.md の決まり 5）。
 - `vendor/whose-turn/` — attention プラグインの `whose-turn.py` と、それが読む `lib/` の写し（正本の並びのまま）。`nodes/prs.py` がパスで起動するだけで import しないので、tach の対象外。
 

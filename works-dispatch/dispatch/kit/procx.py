@@ -18,7 +18,7 @@ def alive(pid: int) -> bool:
     """番号 pid の処理が居るか。Windows の os.kill は 0 を渡しても処理を止めるので、そこでは winproc で見る。pid が処理の番号で
     ない（数でない・大きすぎる）なら居ない。"""
     if os.name == "nt":
-        from kit import winproc   # Windows でだけ読む
+        from vendor import winproc   # Windows でだけ読む
         return isinstance(pid, int) and winproc.alive(pid)
     try:
         os.kill(pid, 0)

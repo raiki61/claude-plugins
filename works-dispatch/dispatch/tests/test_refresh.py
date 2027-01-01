@@ -21,8 +21,8 @@ import claudex_hook
 import claudex_proc
 import refresh_hook
 import wakenames
-from kit import winproc
 from nodes import keys, provision, refresh, role
+from vendor import winproc
 from . import scratch
 from .typed import pane
 
@@ -134,19 +134,6 @@ class Elapsed(unittest.TestCase):
         self.assertEqual(claudex_proc.host(ps, me=40, now=T0), (20, T0 - 30))
         P.stdout = "40 1 00:01 python3 h.py\n"
         self.assertEqual(claudex_proc.host(ps, me=40, now=T0), (None, None))
-
-    def test_on_windows_the_talk_is_the_claude_above_or_the_one_claude_code_names(self) -> None:
-        # Bash のツールで打ったコマンドの親の鎖は途中の Git Bash の処理で切れるので、CLAUDE_PID の処理から続ける
-        me = os.getpid()
-        talk = {20: winproc.Proc(10, "Claude.exe"), 10: winproc.Proc(4, "powershell.exe")}
-        hook = {**talk, me: winproc.Proc(31, "python3.exe"), 31: winproc.Proc(20, "bash.exe")}
-        tool = {**talk, me: winproc.Proc(99, "python3.exe")}   # 99 はもう終わっている
-        reused = {**tool, 20: winproc.Proc(10, "notepad.exe")}   # 番号を使い回した別の処理
-        for procs, told, want in ((hook, "", ([me, 31, 20, 10], 20)), (tool, "20", ([me, 20, 10], 20)), (tool, "", ([me], None)),
-                                  (reused, "20", ([me], None))):
-            with mock.patch.object(winproc, "table", lambda procs=procs: procs), mock.patch.object(winproc, "started", lambda pid: None), \
-                    mock.patch.dict(os.environ, {claudex_hook.PID_ENV: told}):
-                self.assertEqual(claudex_proc._winproc_chain(None), want)
 
     def test_the_hook_parent_tells_that_the_talk_ended_on_windows(self) -> None:
         # Windows では、フックの親は会話の処理でなく Git Bash のシェルなので、会話の処理の番号を返す。ほかの OS では親の番号のまま返す

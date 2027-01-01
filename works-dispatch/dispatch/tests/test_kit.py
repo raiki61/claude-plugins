@@ -10,7 +10,7 @@ import typing
 import unittest
 from unittest import mock
 
-from kit import cmdrun, filex, outcome, procx, timex, winproc
+from kit import cmdrun, filex, outcome, procx, timex
 from . import scratch
 
 
@@ -84,27 +84,6 @@ class Processes(unittest.TestCase):
         child = subprocess.Popen([sys.executable, "-c", ""])
         child.wait()
         self.assertFalse(procx.alive(child.pid))
-
-    def test_winproc_reads_this_process_and_its_parent_on_windows_and_nothing_elsewhere(self) -> None:
-        me, parent = os.getpid(), os.getppid()
-        if os.name != "nt":
-            self.assertEqual((winproc.table(), winproc.ancestors(me), winproc.started(me), winproc.alive(me)), ({}, [], None, False))
-            return
-        before = time.time()
-        child = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
-        try:
-            procs = winproc.table()
-            self.assertEqual(procs[me].parent, parent)
-            self.assertIn(child.pid, procs)
-            self.assertEqual(winproc.ancestors(child.pid, procs)[-len(winproc.ancestors(me, procs)):], winproc.ancestors(me, procs))
-            born = winproc.started(child.pid)
-            assert born is not None
-            self.assertAlmostEqual(born, before, delta=60)
-            # 親を名乗る番号の処理が子より後に起きていれば、番号を使い回した別の処理なので、たどらない
-            self.assertEqual(winproc.ancestors(me, {me: winproc.Proc(child.pid, "x"), child.pid: winproc.Proc(0, "y")}), [me])
-        finally:
-            child.communicate(b"\n")
-        self.assertFalse(winproc.alive(me + 1))   # 4 の倍数でない番号の処理は無い（OpenProcess は切り捨てて me を開く）
 
     def test_command_text_quotes_each_word_for_a_shell(self) -> None:
         self.assertEqual(procx.command_text(("/usr/bin/python3", "/a b/x.py")), "/usr/bin/python3 '/a b/x.py'")

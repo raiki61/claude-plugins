@@ -10,7 +10,8 @@
 #   決まり 5・7）。プラグインをまたぐライブラリ（正本はリポジトリの libs/）のうち import する物を、ライブラリごとに置き場（depends_on = []。
 #   ほかを読まない）に書く: vendor.claude_auth（正本 libs/claude-auth/claude_auth.py。config・limits・limits_probe・claudex が読む）・
 #   vendor.multi_account_lib（複数アカウントの部品。正本 libs/multi-account/multi_account_lib/。config・limits・limits_probe・ghx・
-#   nodes.accounts が読む）・vendor.login_shell（利用者のシェルでコマンドを探す。正本 libs/login-shell/login_shell.py。claudex と wiring が読む）。
+#   nodes.accounts が読む）・vendor.login_shell（利用者のシェルでコマンドを探す。正本 libs/login-shell/login_shell.py。claudex と wiring が読む）・
+#   vendor.winproc（Windows の処理を読む。正本 libs/winproc/winproc.py。kit と claudex_proc が読む）。
 #   写して配るツール vendor/whose-turn/（正本は
 #   attention の whose-turn.py と lib/。dispatch の .py は import せず、パスで起動するだけ）は向きの対象から外す。vendor/ をまるごと
 #   外すと、ライブラリを読む import が <root>（どの置き場にも入らない物）への向きになり、root_module = "allow" の下で赤になる（タスク 465cc3）。
@@ -49,11 +50,11 @@ exact = true
 root_module = "allow"
 
 # 段 0
-# 使い回せる部品の置き場（ライブラリの元。フォルダごと 1 つ。中は filex・cmdrun・outcome・procx・timex・py311・winproc）。標準ライブラリだけを読む（depends_on は空のまま。
+# 使い回せる部品の置き場（ライブラリの元。フォルダごと 1 つ。中は filex・cmdrun・outcome・procx・timex・py311）。標準ライブラリと、libs/ のライブラリ winproc の写し（procx が Windows で読む）だけを読む（ほかを depends_on に足さない。
 # libs/ へそのまま切り出せる形に保つ。docs/standards/shared-libraries.md の決まり 3）
 [[modules]]
 path = "kit"
-depends_on = []
+depends_on = ["vendor.winproc"]
 
 # ツールを使う前のフックが、打つコマンドの字を 1 つずつのコマンドの語に分ける部品（prcheck_hook が読む）
 [[modules]]
@@ -160,6 +161,10 @@ depends_on = []
 path = "vendor.login_shell"
 depends_on = []
 
+[[modules]]
+path = "vendor.winproc"
+depends_on = []
+
 # 段 1
 [[modules]]
 path = "ghx"
@@ -171,7 +176,7 @@ depends_on = ["claudex_hook", "claudex_screen", "claudex_talk", "kit", "vendor.c
 
 [[modules]]
 path = "claudex_proc"
-depends_on = ["claudex_hook", "kit"]
+depends_on = ["claudex_hook", "kit", "vendor.winproc"]
 
 [[modules]]
 path = "claudex_trust"

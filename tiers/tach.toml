@@ -19,6 +19,16 @@ root_module = "allow"
 path = "vendor.login_shell"
 depends_on = []
 
+# Windows の処理を読む部品（正本 libs/winproc/winproc.py）。ほかを読まない
+[[modules]]
+path = "vendor.winproc"
+depends_on = []
+
+# 裏の作業を数える（statusline/bg-count.sh が起動する）
+[[modules]]
+path = "tiers_bg"
+depends_on = ["vendor.winproc"]
+
 # ステータスラインの表示。ほかを import しない
 [[modules]]
 path = "tiers_statusline"

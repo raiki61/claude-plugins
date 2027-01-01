@@ -116,3 +116,8 @@ works-dispatch が既に `dispatch/vendor/` に claude_auth と multi_account_li
 ## 使う側で直す所
 
 入口のファイル（フック・スキル・my_notes が打つコマンド）のパスは変えない。`libs/multi-account/multi_account.py` のパスだけが替わるが、このリポジトリの外に読む物は無い。my_notes で直す所は無い。
+
+### winproc を足した（2027-01-01、タスク 73d442）
+
+- **winproc を足した**（正本 `libs/winproc/winproc.py`。使う側は works-dispatch と tiers）。works-dispatch の `kit/winproc.py`（Windows の処理の一覧・親・起きた時刻・居るか）を、tiers の表示行が Windows で裏の作業を数えるのに要るので切り出し、コマンド行（`command`）を足した。会話の Claude Code の処理を親からたどる所（`claude_chain`。works-dispatch の `claudex_proc.py` に在った）も、両方が使うので一緒に移した。
+- 比べた既製品: psutil（https://github.com/giampaolo/psutil ）は同じことを読めるが、C の拡張で、プラグインは標準ライブラリだけで動く（標準の決まり 3）ので入れられない。コマンド行の読み方（`NtQueryInformationProcess` の `ProcessCommandLineInformation`）は psutil に合わせた。PowerShell の `Get-CimInstance Win32_Process` は、起動のたびに PowerShell が要り、30 秒ごとと応答のたびに走る表示行には遅い。

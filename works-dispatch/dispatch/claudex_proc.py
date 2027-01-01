@@ -1,4 +1,4 @@
-"""会話の処理（Claude Code のプロセス）を ps で読む（ps の無い Windows では kit/winproc.py で読む）。止めた会話が残した裏の Bash を止めるのもここ（stop_shells。書く口はこれだけ）。この処理の親をたどる・番号の処理が今動いているか・一時停止か・起きた時刻・
+"""会話の処理（Claude Code のプロセス）を ps で読む（ps の無い Windows では vendor/winproc.py で読む）。止めた会話が残した裏の Bash を止めるのもここ（stop_shells。書く口はこれだけ）。この処理の親をたどる・番号の処理が今動いているか・一時停止か・起きた時刻・
 裏で走る Bash の数。会話の一覧や会話の記録は claudex.py と claudex_talk.py。
 """
 
@@ -32,29 +32,9 @@ def _is_claude(command: str) -> bool:
     return os.path.basename(head) == "claude" or "/claude/versions/" in head
 
 
-# Windows の実行ファイルの名前が Claude Code の物か。入れた claude.exe か、版ごとの置き場（~/.local/share/claude/versions/）の、版を名前にした物
-_CLAUDE_EXE = re.compile(r"claude\.exe|\d+\.\d+\.\d+(\.exe)?", re.I)
-
-
 def _by_winproc(runner: Runner) -> bool:
     """処理を winproc で読む所か（Windows で、ps の起動を差し替えられていない）。"""
     return os.name == "nt" and runner is _default_runner
-
-
-def _winproc_chain(pid: int | None) -> tuple[list[int], int | None]:
-    """Windows で、この処理（pid を渡せばその処理）から親をたどった番号の並びと、その中で最初の Claude Code の番号（無ければ None）。
-    Git Bash は、Git Bash の処理から起動した処理の親を、起動してすぐ終わる処理にするので、Bash のツールで打ったコマンドの親の鎖は会話の処理まで
-    届かない。そのときは Claude Code が子に渡す会話の処理の番号（PID_ENV）から続ける。"""
-    from claudex_hook import PID_ENV
-    from kit import winproc
-    procs = winproc.table()
-    chain = winproc.ancestors(os.getpid() if pid is None else pid, procs)
-    found = next((x for x in chain if _CLAUDE_EXE.fullmatch(procs[x].name)), None)
-    told = os.environ.get(PID_ENV, "")
-    if found is None and pid is None and told.isdigit() and int(told) in procs and _CLAUDE_EXE.fullmatch(procs[int(told)].name):
-        found = int(told)
-        chain += winproc.ancestors(found, procs)
-    return chain, found
 
 
 def background_shells(me: int | None = None, runner: Runner = _default_runner) -> int | None:
@@ -175,7 +155,8 @@ def stop_shells(mark: str, hands: Hands = Hands(), me: int | None = None, posix:
 def ancestors(runner: Runner = _default_runner, pid: int | None = None) -> list[int]:
     """この処理（pid を渡せばその処理）から親をたどった pid の並び（自分を含む）。ps が通らなければ空。"""
     if _by_winproc(runner):
-        return _winproc_chain(pid)[0]
+        from vendor import winproc
+        return winproc.claude_chain(pid)[0]
     try:
         p = runner(["ps", "-A", "-o", "pid=,ppid="])
     except OSError:
@@ -199,9 +180,9 @@ def running(pid: int | str | None, runner: Runner = _default_runner) -> bool:
     if not str(pid or "").isdigit():
         return False
     if _by_winproc(runner):
-        from kit import winproc
+        from vendor import winproc
         got = winproc.table().get(int(str(pid)))
-        return got is not None and _CLAUDE_EXE.fullmatch(got.name) is not None
+        return got is not None and winproc.is_claude(got.name)
     try:
         p = runner(["ps", "-p", str(pid), "-o", "command="])
     except OSError:
@@ -241,7 +222,7 @@ def start_times(runner: Runner = _default_runner, now: float | None = None) -> d
     """動いている処理の {番号: 起きた時刻〔秒〕}（ps の etime から。host と同じ読み方）。ps が通らなければ空。Windows では、権限が
     無くて読めない処理（システムの物など）は入らない。"""
     if _by_winproc(runner):
-        from kit import winproc
+        from vendor import winproc
         return {x: born for x in winproc.table() if (born := winproc.started(x)) is not None}
     try:
         p = runner(["ps", "-A", "-o", "pid=,etime="])
@@ -283,8 +264,8 @@ def host(runner: Runner = _default_runner, me: int | None = None, now: float | N
     """このフックを起動した Claude Code の会話の (処理の番号, 起きた時刻〔秒〕)。分からなければ (None, None)。
     起きた時刻は ps の etime（起きてからの時間）から出す（ps の lstart は言語の設定で字が替わるので読まない）。"""
     if _by_winproc(runner):
-        from kit import winproc
-        above = _winproc_chain(me)[1]
+        from vendor import winproc
+        above = winproc.claude_chain(me)[1]
         return above, (None if above is None else winproc.started(above))
     try:
         p = runner(["ps", "-A", "-o", "pid=,ppid=,etime=,command="])
@@ -316,7 +297,8 @@ def hook_parent() -> int:
     if os.name != "nt":
         return os.getppid()
     from claudex_hook import PID_ENV
-    from kit import procx, winproc
+    from kit import procx
+    from vendor import winproc
     talk, born = _host_at_first()
     if talk is None:
         told = os.environ.get(PID_ENV, "")

@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2154,SC2034
 # tests/run.sh が頭の番号の順にこの同じシェルで読む部品（置き場の決まりは tests/layout.md）。変数は tests/run.sh の頭・前後の部品と
 # 受け渡す（ROOT・WORK・PY_BIN を読み、fail に書く）ので、1 本ずつ見る shellcheck に見えない代入の指摘（SC2154）と読む側の指摘（SC2034）は外す
-# ---- attention・works-dispatch・tiers・rent-or-buy・launch-auth・multi-account・login-shell の unittest の一式 ----
+# ---- attention・works-dispatch・tiers・rent-or-buy・launch-auth・multi-account・login-shell・winproc の unittest の一式 ----
 # ケースの台本を起動して出力を見る表（/catchup など）は tests/py/test_attention_cases.py に在る
 scope attention tests/catchup tests/changemap tests/vscode-opener tests/whose-turn tests/whose_turn tests/people tests/gh_answers tests/typed_
 # ---- attention/scripts/lib/changemap ほか: 変更の地図の部品（/catchup が使う。役目ごとに分けた gitdiff・changeframe・filetree・localgit など） ----
@@ -73,4 +73,9 @@ scope
 scope libs/login-shell/ works-dispatch/dispatch/vendor/login_shell.py tiers/lib/vendor/login_shell.py
 expect_output 0 "OK" "login-shell: POSIX はログインかつ対話のシェルに聞き、Windows は PATH の次に PowerShell に聞き、起動できなければ見つからないと答える・境目（標準ライブラリだけ・3.8 で読める）を守る" \
     "$PY_BIN" -B -m unittest discover -s "$ROOT/libs/login-shell/tests"
+scope
+# ---- winproc（libs/winproc/）: Windows の処理を読む部品（ps の代わり。写しは works-dispatch/dispatch/vendor/ と tiers/lib/vendor/）----
+scope libs/winproc/ works-dispatch/dispatch/vendor/winproc.py tiers/lib/vendor/winproc.py
+expect_output 0 "OK" "winproc: Windows の処理の番号・親・起きた時刻・コマンド行を読み、会話の Claude Code を見つけ、ほかの OS では何も読めないと答える・境目（標準ライブラリだけ・3.8 で読める）を守る" \
+    "$PY_BIN" -B -m unittest discover -s "$ROOT/libs/winproc/tests"
 scope
