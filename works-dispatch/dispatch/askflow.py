@@ -134,6 +134,18 @@ def text_of(a: argparse.Namespace, flag: str, what: str) -> str | None:
         return None
 
 
+def untitled(body: str, brief: str | None) -> str:
+    """題の無い本文の断りの字。brief は本文を渡したファイル（--text なら None）。ファイルなら、書いたはずの行が欠けていることが在るので、
+    届く中身の行数と始まりを見せ、全文を書き直すか題を足すかを言う。"""
+    if not brief:
+        return "題が無い。本文が 2 行以上なら、頭書きに title を書く"
+    lines = [x.strip() for x in body.splitlines() if x.strip()]
+    seen = f"中身は {len(lines)} 行で、「{deliver_front.cut(lines[0], 40)}」から始まる" if lines else "中身は空"
+    return (f"題が無い。--brief のファイル {brief} の頭に、頭書きの title が無い（{seen}）。書いたはずの行がここに無ければ、ファイルを書いた"
+            "コマンドがフックに止められるなどして走らず、後の追記だけが残っている。追記でなく、全文をファイルに書き直してから打つ。"
+            "中身がこれで全部なら、頭書きに title を足す（1 行で済む頼みは --text で渡す）")
+
+
 def refusal(head: list[str], bad: list[str]) -> str:
     """--ask の断りの字: 理由（head の行と不足の項目 bad）、書き方の例（deliver_front.ASK_FORMAT）、最後に理由をもう 1 度 1 行で。例は長いので、
     出力を tail で切ると先頭の理由が落ち、理由を見ないまま本文を「x」の 1 行に縮めて打ち直す形で送られた（1 行の本文は題になって検査を
@@ -169,9 +181,12 @@ class _Asking(asknew.NewDept):
             return 2
         data, rest, bad = deliver_front.front(body)
         bad += deliver_front.front_problems(data, deliver_front.ASK_FIELDS)
-        title = deliver_front.ask_title_of(body) or getattr(a, "title", None)   # 回し直し（--take）は順番待ちの件の題
-        if not title and not getattr(a, "ask_id", None):   # 回し直し（--take・合図）は元のタスクの行の題を使う
-            bad.append("題が無い。本文が 2 行以上なら、頭書きに title を書く")
+        again = bool(getattr(a, "ask_id", None))   # 回し直し（--take・合図）・起動: 本文は機械が置いた物で、題は元のタスクの行か起動の物を使う
+        # 1 行の本文が題を兼ねるのは、打った字がそのまま届く --text だけ。ファイルは、書いたコマンドが走らずに後の追記の 1 行だけが残る
+        # ことが在り、その 1 行が題になって検査を通ると、目的の無いタスクで部署が立つ（タスク 9f475d）
+        title = deliver_front.ask_title_of(body, one_line=again or not a.brief) or getattr(a, "title", None)
+        if not title and not again:
+            bad.append(untitled(body, a.brief))
         if bad:
             print(refusal(["止めた: タスクの本文の頭書き（機械が読むフィールド）が足りないか形が違う"], bad))
             return 2

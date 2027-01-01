@@ -290,6 +290,29 @@ class FlowCheck(FlowWorld):
         self.assertEqual(rc, 2, out)
         self.assertIn("役の ask_holders の検査", out.strip().splitlines()[-1])
 
+    def test_an_ask_by_a_file_needs_a_title_even_in_one_line(self) -> None:
+        # ファイルを書いたコマンドが走らず、後の追記だけが残った本文は、残った行の数や形に依らず、部署を立てる前に止まる（タスク 9f475d）
+        brief = pathlib.Path(self.root).parent / "note-ask.md"
+        for left in ("- 既存のノート（重ねず、足りない観点だけ足す）: reference/a.md 、reference/b.md\n",
+                     "- 先に在るノート（重ねない）: reference/a.md、reference/b.md\n",
+                     "\n- 既にあるノート（重ねない）: reference/a.md\n",
+                     "既存のノート: reference/a.md\n", "## 制約\n- 原典の URL を書く\n", ""):
+            with self.subTest(left=left):
+                brief.write_text(left, encoding="utf-8")
+                before = deliver.records(self.inbox)
+                rc, out = self.main(self.src, "--ask", "調べ", "--brief", str(brief))
+                self.assertEqual(rc, 2, out)
+                last = out.strip().splitlines()[-1]   # tail で切っても、どのファイルの何が足りず、どう直すかが残る
+                for said in (str(brief), "title が無い", "全文をファイルに書き直して"):
+                    self.assertIn(said, last)
+                self.assertEqual(deliver.records(self.inbox), before)   # タスクはログに載らない（部署も立たない）
+        brief.write_text('+++\ntitle = "ノートを書く"\n+++\n- 既存のノート: reference/a.md\n', encoding="utf-8")
+        rc, out = self.main(self.src, "--ask", "調べ", "--brief", str(brief), "--dry-run")
+        self.assertEqual(rc, 0, out)
+        for short in ("直して", "- 既存のノートに 1 行足して", '+++\ntitle = "直し"\n+++\n直して'):   # 打った字がそのまま届く --text は、短くても通る
+            rc, out = self.main(self.src, "--ask", "調べ", "--text", short, "--dry-run")
+            self.assertEqual(rc, 0, out)
+
     def test_an_ask_runs_the_check_of_the_receiving_role_at_the_receiving_company(self) -> None:
         # 受ける会社の決まりで、ほかの会社から届くタスクも止める（242baa）。ゲートは受ける会社の代表の clone で走り、本文を JSON で受ける
         script = pathlib.Path(self.src, "gate.py")

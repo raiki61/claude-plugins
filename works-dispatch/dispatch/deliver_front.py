@@ -263,13 +263,15 @@ def holders_of(questions: Iterable[OpenQuestion] | None) -> list[HolderRow]:
     return out
 
 
-def ask_title_of(text: str, width: int = 60) -> str | None:
+def ask_title_of(text: str, width: int = 60, one_line: bool = True) -> str | None:
     """--ask の本文の題（width 文字を超えれば切る）。頭書きの title、無ければ 1 行だけの本文そのもの（見出しの行は題にしない）。どちらも
-    無ければ None（タスクを止める）。"""
+    無ければ None（タスクを止める）。one_line が偽なら、1 行だけの本文も題にしない（ファイルで渡した本文。askflow の read_body）。"""
     data, body, _ = front(text)
     title = data.get("title")
     if isinstance(title, str) and title.strip():
         return cut(title.strip(), width)
+    if not one_line:
+        return None
     lines = [x.strip() for x in (body or "").strip().splitlines()]
     return cut(lines[0], width) if len(lines) == 1 and lines[0] and not HEADING.match(lines[0]) else None
 
