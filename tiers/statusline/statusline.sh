@@ -14,6 +14,10 @@
 # リンク）の下で指す。使い方は tiers の README の「Status line」。
 set -u
 
+# Windows では Git Bash で動く（Claude Code は、Git Bash が在れば statusLine のコマンドをそれで起動する。https://code.claude.com/docs/en/statusline ）。
+# 空でなければ Windows
+case "${OSTYPE:-}" in msys* | cygwin*) win=1 ;; *) win= ;; esac
+
 # **jq を PATH で引かない。**PATH に mise の shim（~/.local/share/mise/shims/jq）が
 # 先に来る環境があり、その shim は「今居るディレクトリの mise.toml が信頼されていない」
 # だけで jq を実行せず非ゼロで死ぬ。サイドバーの表示が、たまたま居る作業場の信頼状態に
@@ -24,6 +28,9 @@ set -u
 # 「一部だけ出ない」という分かりにくい形になった。
 if [ -x /usr/bin/jq ]; then
   jq() { /usr/bin/jq "$@"; }
+elif [ -n "$win" ]; then
+  # Windows の jq.exe は改行を CRLF で書き、行ごとに読む値の終わりに CR が残る。-b で LF のまま書かせる（jq の manual の --binary）
+  jq() { command jq -b "$@"; }
 fi
 
 # 失敗を黙って捨てない。上の不具合が表に出なかったのは 2>/dev/null と || exit 0 の
@@ -34,43 +41,68 @@ log_fail() { printf '%s %s %s\n' "$(date '+%m-%dT%H:%M:%S')" "${pane:-${HERDR_PA
 json=$(cat)
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
-printf '%s' "$json" | jq -rf "$here/statusline.jq"
+# --send は、Windows で裏に回した、送るだけの回（下）。画面に出す物は、前の回が出し終えている
+if [ "${1:-}" != --send ]; then
+  printf '%s' "$json" | jq -rf "$here/statusline.jq"
 
-# 終わりのあるバックグラウンド（run_in_background の Bash と Monitor〔印 herdr:ignore の付いた終わらない見張りは
-# 数えない〕と、バックグラウンドで起動したサブエージェント）が残っている間だけ、印「⧖ バックグラウンド作業中 N 本」を
-# 2 行目に出す。herdr は判定ルールのローカルの上書き（~/.config/herdr/agent-detection/claude.toml。足す規則は claude-rule.toml）で
-# この印を作業中と見分ける。数え方は bg-count.sh の 1 か所。
-# 上書きは herdr が配ったルールの丸ごとの置き換えなので、上書きが無いか、tiers の作った上書き（1 行目の印で見分ける。中身は
-# tiers_statusline.py の MARK）より配られたルールか足す規則の方が新しければ、tiers-statusline refresh を裏で起動して作り直す。
-# 配られたルールがまだ無いときと、手で書いた上書きは、30 秒ごとに起動しても変わらないので起動しない。
-# 上書きが無いまま作れなかったとき（Python が 3.10 まで・配られたルールが壊れている）は、refresh が残す失敗の印（上書きの名前に
-# .tiers-failed を足した物）が配られたルールと足す規則のどちらよりも新しい間は起動しない（30 秒ごとにペインの数だけ同じ失敗を
-# エラーの記録に書き足し続けない）。
-if [ "${HERDR_ENV:-}" = 1 ]; then
-  bg_n=$("$here/bg-count.sh" "$(printf '%s' "$json" | jq -r '.transcript_path // empty' 2>/dev/null)" 2>/dev/null || echo 0)
-  [ "${bg_n:-0}" -gt 0 ] 2>/dev/null && printf '⧖ バックグラウンド作業中 %s 本\n' "$bg_n"
-  hd_over="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/agent-detection/claude.toml"
-  hd_remote="${XDG_STATE_HOME:-$HOME/.local/state}/herdr/agent-detection/remote/claude.toml"
-  hd_failed="$hd_over.tiers-failed"
-  # 上書きが tiers の作った物か（1 行目の印で見分ける。中身は tiers_statusline.py の MARK）
-  hd_ours() { head -n 1 "$hd_over" 2>/dev/null | grep -qF '# tiers-statusline が作った herdr の判定ルールの上書き。'; }
-  if [ -e "$hd_remote" ] && { { [ ! -e "$hd_over" ] && ! { [ "$hd_failed" -nt "$hd_remote" ] && [ "$hd_failed" -nt "$here/claude-rule.toml" ]; }; } \
-       || { hd_ours \
-       && { [ "$hd_remote" -nt "$hd_over" ] || [ "$here/claude-rule.toml" -nt "$hd_over" ]; }; }; }; then
-    # 入口が Python 3.11 以上を見つけられず（PATH の python3 が 3.10 まで）に落ちると、refresh は Python を読み込む前に終わるので、
-    # 失敗の印を書けない。そう落ちたら、ここで Python の refresh の失敗と同じ手当てをする（しないと 30 秒ごとにペインの数だけ入口が
-    # 同じ失敗を繰り返す）。上書きが無ければ印を書く（Python が書いた訳を空にしないよう、中身は触らず時刻だけ進める）。tiers の作った
-    # 上書きがあれば、その時刻を進める。手で書いた上書きは起動の条件に入らないので触らない。
-    # 入口の終わりの値が 127 のときだけ。refresh が Python で失敗したとき（1）は、手当ては refresh が済ませている（herdr が書いている
-    # 途中を読んだときは、わざと印を付けずに次の描画で取り直す）。
-    { "$here/../bin/tiers-statusline" refresh >/dev/null 2>>"$err_log"; [ $? -ne 127 ] || {
-        if [ ! -e "$hd_over" ]; then
-          mkdir -p "${hd_over%/*}" && touch "$hd_failed"
-        elif hd_ours; then
-          touch "$hd_over"
-        fi
-      } 2>/dev/null; } &
+  # 終わりのあるバックグラウンド（run_in_background の Bash と Monitor〔印 herdr:ignore の付いた終わらない見張りは
+  # 数えない〕と、バックグラウンドで起動したサブエージェント）が残っている間だけ、印「⧖ バックグラウンド作業中 N 本」を
+  # 2 行目に出す。herdr は判定ルールのローカルの上書き（~/.config/herdr/agent-detection/claude.toml。足す規則は claude-rule.toml）で
+  # この印を作業中と見分ける。数え方は bg-count.sh の 1 か所。
+  # 上書きは herdr が配ったルールの丸ごとの置き換えなので、上書きが無いか、tiers の作った上書き（1 行目の印で見分ける。中身は
+  # tiers_statusline.py の MARK）より配られたルールか足す規則の方が新しければ、tiers-statusline refresh を裏で起動して作り直す。
+  # 配られたルールがまだ無いときと、手で書いた上書きは、30 秒ごとに起動しても変わらないので起動しない。
+  # 上書きが無いまま作れなかったとき（Python が 3.10 まで・配られたルールが壊れている）は、refresh が残す失敗の印（上書きの名前に
+  # .tiers-failed を足した物）が配られたルールと足す規則のどちらよりも新しい間は起動しない（30 秒ごとにペインの数だけ同じ失敗を
+  # エラーの記録に書き足し続けない）。
+  if [ "${HERDR_ENV:-}" = 1 ]; then
+    bg_n=$("$here/bg-count.sh" "$(printf '%s' "$json" | jq -r '.transcript_path // empty' 2>/dev/null)" 2>/dev/null || echo 0)
+    [ "${bg_n:-0}" -gt 0 ] 2>/dev/null && printf '⧖ バックグラウンド作業中 %s 本\n' "$bg_n"
+    # herdr の置き場。tiers_statusline.py の herdr_paths と同じ決まり（Windows は %APPDATA% と %LOCALAPPDATA%）
+    hd_conf="$HOME/.config" hd_state="$HOME/.local/state"
+    if [ -n "$win" ]; then
+      hd_conf="${APPDATA:-${USERPROFILE:-$HOME}/AppData/Roaming}" hd_state="${LOCALAPPDATA:-${USERPROFILE:-$HOME}/AppData/Local}"
+    fi
+    hd_over="${XDG_CONFIG_HOME:-$hd_conf}/herdr/agent-detection/claude.toml"
+    hd_remote="${XDG_STATE_HOME:-$hd_state}/herdr/agent-detection/remote/claude.toml"
+    hd_failed="$hd_over.tiers-failed"
+    # 上書きが tiers の作った物か（1 行目の印で見分ける。中身は tiers_statusline.py の MARK）
+    hd_ours() { head -n 1 "$hd_over" 2>/dev/null | grep -qF '# tiers-statusline が作った herdr の判定ルールの上書き。'; }
+    if [ -e "$hd_remote" ] && { { [ ! -e "$hd_over" ] && ! { [ "$hd_failed" -nt "$hd_remote" ] && [ "$hd_failed" -nt "$here/claude-rule.toml" ]; }; } \
+         || { hd_ours \
+         && { [ "$hd_remote" -nt "$hd_over" ] || [ "$here/claude-rule.toml" -nt "$hd_over" ]; }; }; }; then
+      # 入口が Python 3.11 以上を見つけられず（PATH の python3 が 3.10 まで）に落ちると、refresh は Python を読み込む前に終わるので、
+      # 失敗の印を書けない。そう落ちたら、ここで Python の refresh の失敗と同じ手当てをする（しないと 30 秒ごとにペインの数だけ入口が
+      # 同じ失敗を繰り返す）。上書きが無ければ印を書く（Python が書いた訳を空にしないよう、中身は触らず時刻だけ進める）。tiers の作った
+      # 上書きがあれば、その時刻を進める。手で書いた上書きは起動の条件に入らないので触らない。
+      # 入口の終わりの値が 127 のときだけ。refresh が Python で失敗したとき（1）は、手当ては refresh が済ませている（herdr が書いている
+      # 途中を読んだときは、わざと印を付けずに次の描画で取り直す）。
+      { "$here/../bin/tiers-statusline" refresh >/dev/null 2>>"$err_log"; [ $? -ne 127 ] || {
+          if [ ! -e "$hd_over" ]; then
+            mkdir -p "${hd_over%/*}" && touch "$hd_failed"
+          elif hd_ours; then
+            touch "$hd_over"
+          fi
+        } 2>/dev/null; } &
+    fi
   fi
+fi
+
+# ここから下は画面に出さない（使用率の控えと、herdr のサイドバーへの送信）。Windows の Git Bash は外のコマンドを 1 つ起動するのが遅く
+# （2027-01-01 に 1 回 30〜90 ミリ秒）、ここまで含めると 1 回に 4〜5 秒かかる。Claude Code は前の回が終わるまで表示を替えず、次の更新が
+# 来ると走っている回を止める（https://code.claude.com/docs/en/statusline ）ので、Windows では残りを裏の自分に渡して、表示を先に終える。
+# 裏の回は会話ごとに 1 つだけ走らせる（更新は数秒に何度も来る）。1 分より古い印は、止められた回の残りと見て引き継ぐ
+if [ -n "$win" ]; then
+  if [ "${1:-}" != --send ]; then
+    printf '%s' "$json" | "$here/statusline.sh" --send >/dev/null 2>>"$err_log" &
+    exit 0
+  fi
+  sending="${TMPDIR:-/tmp}/tiers-sending-${CLAUDE_PID:-none}"
+  if ! mkdir "$sending" 2>/dev/null; then
+    [ -n "$(find "$sending" -maxdepth 0 -mmin +1 2>/dev/null)" ] || exit 0
+    touch "$sending"
+  fi
+  trap 'rmdir "$sending" 2>/dev/null' EXIT
 fi
 
 # アカウント単位の使用率の控え。5h / 7d の枠はアカウントに付くので、同じ
@@ -147,6 +179,9 @@ fi
 
 [ "${HERDR_ENV:-}" = 1 ] || exit 0
 command -v herdr >/dev/null 2>&1 || exit 0
+# Git Bash は、/ で始まる字などをパスと見て、Windows のプログラムに渡す引数を書き換える。herdr に渡すのは表示する字だけなので、書き換えさせない
+# （https://www.msys2.org/docs/filesystem-paths/ ）
+[ -z "$win" ] || herdr() { MSYS2_ARG_CONV_EXCL='*' command herdr "$@"; }
 
 # サイドバーのトークンを送る先のペイン（pane）と、そのペインの居る herdr のワークスペース（ws）。ふつうは herdr がペインの中の処理に渡す
 # 環境変数 HERDR_PANE_ID・HERDR_WORKSPACE_ID の値。
@@ -184,7 +219,7 @@ bg_pane() {
 pane=${HERDR_PANE_ID:-}
 ws=${HERDR_WORKSPACE_ID:-}
 if [ -n "${CLAUDE_JOB_DIR:-}" ]; then
-  read -r pane ws < <(bg_pane "${CLAUDE_JOB_DIR##*/}" "$(printf '%s' "$json" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)")
+  read -r pane ws < <(bg_pane "${CLAUDE_JOB_DIR##*[/\\]}" "$(printf '%s' "$json" | jq -r '.workspace.current_dir // .cwd // empty' 2>/dev/null)")
 fi
 [ -n "${pane:-}" ] || exit 0
 

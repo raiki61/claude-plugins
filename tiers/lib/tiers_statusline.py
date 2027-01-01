@@ -5,7 +5,7 @@
 - プラグインは statusLine を入れられない。プラグインの settings.json で効くのは agent と subagentStatusLine だけ
   （https://code.claude.com/docs/en/plugins-reference の settings）。そこで、アカウントごとの settings.json の statusLine を、ここで書く。
 - herdr の判定ルールのローカルの上書き（~/.config/herdr/agent-detection/claude.toml）は、配られたルールに足すのでなく丸ごと置き換え、
-  上書きが在る間は herdr が配り直したルールも効かない（https://raw.githubusercontent.com/herdrdev/herdr/v0.9.5/docs/next/website/src/content/docs/agents.mdx
+  上書きが在る間は herdr が配り直したルールも効かない（パスは macOS と Linux の物。Windows の置き場は herdr_paths。https://raw.githubusercontent.com/herdrdev/herdr/v0.9.5/docs/next/website/src/content/docs/agents.mdx
   の「Local overrides can replace a remote or bundled manifest」「Local overrides always win」）。そこで上書きを手で写さず、herdr が取った
   配られたルール（~/.local/state/herdr/agent-detection/remote/claude.toml）の後ろに statusline/claude-rule.toml を足して作り、配られた
   ルールが替わるたびに作り直す（statusline.sh が、配られたルールか足す規則の方が新しいのを見て refresh を起動する）。
@@ -13,15 +13,19 @@
   名前には commit の印の物も混ざるので、名前の並びで最新を選べない）。プラグインの SessionStart のフックが、会話を始めるたびに
   ${CLAUDE_PLUGIN_DATA}/current を今の版（${CLAUDE_PLUGIN_ROOT}）へのリンクに張り替え、statusLine はそのリンクの下を指す。リンクが無くても、
   settings.json の statusLine がそのリンクの下を指していれば、フックが作る（ほかのフォルダから写した settings.json で、setup を打たずに出るように）。
+  Windows ではシンボリックリンクを張るのに権限（管理者か開発者モード）が要るので、権限の要らないジャンクションで張る（Scoop が入れた版を指す
+  current と同じ形。https://github.com/ScoopInstaller/Scoop/blob/master/lib/install.ps1 の link_current）。
 
 使い方:
     tiers-statusline setup [--config-dir フォルダ ...]   アカウントごとに statusLine を書き（前の settings.json は .bak で残す）、
                                                         herdr の上書きを作る（前の上書きが tiers の物でなければ .bak で残して置き換える）
     tiers-statusline refresh                            herdr の上書きを、配られたルールと足す規則から作り直す（tiers の物でない
                                                         上書きは触らない）
+    tiers-statusline link <データのフォルダ> <今の版>    リンク current を張り替える（Windows で、SessionStart のフック hooks/point-current.sh が呼ぶ）
 
 終了コード: 0 = 済んだ / 1 = できなかった物がある / 2 = 使い方が違う
-macOS と Linux だけ（statusline.sh と bg-count.sh は bash・ps・jq で動く）。Python 3.11 以上（上書きが TOML として読めるかを tomllib で確かめる）。
+statusline.sh は bash と jq で動く。Windows では Git for Windows の Git Bash で動く（Claude Code が statusLine のコマンドを Git Bash で起動する。
+https://code.claude.com/docs/en/statusline ）。Python 3.11 以上（上書きが TOML として読めるかを tomllib で確かめる）。
 """
 
 from __future__ import annotations
@@ -30,6 +34,8 @@ import argparse
 import json
 import os
 import pathlib
+import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -62,15 +68,22 @@ def data_link(config_dir: str) -> pathlib.Path:
 
 
 def command_for(config_dir: str) -> str:
-    """そのアカウントの settings.json の statusLine.command に書く値。"""
-    return str(data_link(config_dir) / "statusline" / "statusline.sh")
+    """そのアカウントの settings.json の statusLine.command に書く値。Windows では、起動する Git Bash が \\ を落とし、空白で語を切るので、
+    / で区切り、要るときだけ引用符で囲む。"""
+    script = data_link(config_dir) / "statusline" / "statusline.sh"
+    return shlex.quote(script.as_posix()) if os.name == "nt" else str(script)
 
 
-def herdr_paths(env: Mapping[str, str]) -> tuple[pathlib.Path, pathlib.Path]:
-    """(ローカルの上書き, herdr が取った配られたルール)。"""
+def herdr_paths(env: Mapping[str, str], windows: bool = os.name == "nt") -> tuple[pathlib.Path, pathlib.Path]:
+    """(ローカルの上書き, herdr が取った配られたルール)。置き場の順は herdr 0.9.5 の src/config/io.rs の config_dir・state_dir と同じ
+    （https://raw.githubusercontent.com/herdrdev/herdr/v0.9.5/src/config/io.rs ）。statusline.sh も同じ置き場を見る。"""
     home = env.get("HOME") or os.path.expanduser("~")
-    conf = env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
-    state = env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
+    conf, state = os.path.join(home, ".config"), os.path.join(home, ".local", "state")
+    if windows:
+        profile = env.get("USERPROFILE")
+        conf = env.get("APPDATA") or (os.path.join(profile, "AppData", "Roaming") if profile else conf)
+        state = env.get("LOCALAPPDATA") or (os.path.join(profile, "AppData", "Local") if profile else state)
+    conf, state = env.get("XDG_CONFIG_HOME") or conf, env.get("XDG_STATE_HOME") or state
     return (pathlib.Path(conf, "herdr", "agent-detection", "claude.toml"),
             pathlib.Path(state, "herdr", "agent-detection", "remote", "claude.toml"))
 
@@ -120,7 +133,8 @@ def write_file(path: pathlib.Path, text: str) -> None:
     path = pathlib.Path(os.path.realpath(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(text, encoding="utf-8")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:   # Windows でも、人や chezmoi などが書いた LF のまま書き戻す
+        f.write(text)
     os.replace(tmp, path)
 
 
@@ -224,7 +238,40 @@ def uses_it(config_dir: str, read: Read | None = None) -> bool:
         line = read_settings(settings_path(config_dir), read)[1].get("statusLine")
     except ValueError:
         return False
-    return isinstance(line, dict) and line.get("command") == command_for(config_dir)
+    command = line.get("command") if isinstance(line, dict) else None
+    # Windows のパスは大文字と小文字・区切りの違いが同じ所を指す（normcase はほかの OS では何も変えない）
+    return isinstance(command, str) and os.path.normcase(command) == os.path.normcase(command_for(config_dir))
+
+
+def is_link(path: pathlib.Path) -> bool:
+    """path がリンクか。Windows のジャンクションも数える（os.path.islink は数えず、os.path.isjunction は Python 3.12 から）。"""
+    try:
+        os.readlink(path)
+    except OSError:
+        return False
+    return True
+
+
+def point_link(link: pathlib.Path, root: str) -> None:
+    """リンク link を、フォルダ root を指すように張り替える（無ければ作る）。"""
+    tmp = link.with_name(f"current.{os.getpid()}.tmp")
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+    if sys.platform == "win32":
+        import _winapi   # ジャンクションを張る口は、公開の os には無い（2027-01-01 に Python 3.14 で見た）
+        _winapi.CreateJunction(os.path.abspath(root), str(tmp))
+        try:
+            # フォルダへのリンクは、os.replace で置き換えられない。消してから名前を替えるので、間の一瞬だけリンクが無い（その回の表示が
+            # 出ないだけで、次の描画で戻る）
+            link.unlink(missing_ok=True)
+            os.rename(tmp, link)
+        except OSError:
+            os.unlink(tmp)
+            if not os.path.samefile(link, root):   # 同時に始まったほかの会話のフックが、先に同じ先へ張り替えたのなら済んでいる
+                raise
+    else:
+        os.symlink(root, tmp)
+        os.replace(tmp, link)
 
 
 def setup_one(config_dir: str) -> tuple[bool, str]:
@@ -234,14 +281,10 @@ def setup_one(config_dir: str) -> tuple[bool, str]:
         return False, f"{config_dir}: {PLUGIN_ID} が user の範囲で入っていない。CLAUDE_CONFIG_DIR={config_dir} claude plugin install {PLUGIN_ID} を打ってから、もう一度打つ"
     link = data_link(config_dir)
     link.parent.mkdir(parents=True, exist_ok=True)
-    if os.path.lexists(link) and not os.path.islink(link):
+    if os.path.lexists(link) and not is_link(link):
         return False, f"{config_dir}: {link} がリンクでない（フォルダかファイル）。中を確かめて退けてから、もう一度打つ"
     if os.path.realpath(link) != os.path.realpath(root):
-        tmp = link.with_name(f"current.{os.getpid()}.tmp")
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
-        os.symlink(root, tmp)
-        os.replace(tmp, link)
+        point_link(link, root)
     path = settings_path(config_dir)
     try:
         text, settings = read_settings(path)
@@ -269,25 +312,34 @@ def report(results: list[tuple[bool, str]], stdout: typing.TextIO, stderr: typin
     return 0 if all(ok for ok, _ in results) else 1
 
 
-def main(argv: list[str] | None = None, stdout: typing.TextIO | None = None, env: Mapping[str, str] | None = None,
-         stderr: typing.TextIO | None = None, platform: str | None = None) -> int:
-    stdout = stdout or sys.stdout
-    stderr = stderr or sys.stderr
-    env = os.environ if env is None else env
+def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="tiers-statusline", description="tiers の statusline と herdr の判定ルールの上書きを入れて保つ")
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("setup", help="アカウントごとに statusLine を書き、herdr の上書きを作る")
     s.add_argument("--config-dir", action="append", default=[], metavar="フォルダ",
                    help="アカウントの Claude Code の設定のフォルダ（繰り返して複数。省けば CLAUDE_CONFIG_DIR か ~/.claude）")
     sub.add_parser("refresh", help="herdr の上書きを作り直す（tiers の物でなければ触らない）")
+    li = sub.add_parser("link", help="今の版を指すリンクを張り替える（プラグインのフックが呼ぶ）")
+    li.add_argument("data", metavar="データのフォルダ")
+    li.add_argument("root", metavar="今の版のフォルダ")
+    return ap
+
+
+def main(argv: list[str] | None = None, stdout: typing.TextIO | None = None, env: Mapping[str, str] | None = None,
+         stderr: typing.TextIO | None = None, windows: bool = os.name == "nt") -> int:
+    stdout = stdout or sys.stdout
+    stderr = stderr or sys.stderr
+    env = os.environ if env is None else env
     try:
-        a = ap.parse_args(argv)
+        a = _parser().parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
-    if (platform or sys.platform) == "win32":
-        # 入口で止める。進めると os.symlink の OSError の traceback か、動かない statusLine を settings.json に書く
-        print("できなかった: tiers-statusline は macOS と Linux だけで動く（statusline.sh と bg-count.sh は bash・ps・jq で動く）。"
-              "Windows では WSL の中の Claude Code で打つ", file=stderr)
+    if a.cmd == "link":
+        point_link(pathlib.Path(a.data, "current"), a.root)
+        return 0
+    if a.cmd == "setup" and windows and shutil.which("jq") is None:
+        # macOS と Linux と違い、Windows に jq は付いてこない。無いまま statusLine を書くと、何も出ない行になる
+        print("できなかった: jq が PATH に無い（statusline.sh が使う）。winget install jqlang.jq で入れ、端末を開き直してから、もう一度打つ", file=stderr)
         return 1
     results = []
     if a.cmd == "setup":

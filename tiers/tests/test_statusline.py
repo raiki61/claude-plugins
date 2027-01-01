@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 import typing
 import unittest
@@ -20,6 +22,7 @@ import unittest.mock
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "lib"))
 sys.path.insert(0, str(HERE))
+import tiers_bg  # noqa: E402
 import tiers_check  # noqa: E402
 import tiers_statusline as sl  # noqa: E402
 from test_tiers_check import FakeProbe  # noqa: E402
@@ -37,6 +40,11 @@ def tool(cmd: str) -> str:
     path = shutil.which(cmd)
     assert path, f"{cmd} が PATH に無い"
     return path
+
+
+def bash() -> str:
+    """bash のパス。名前だけで起動すると、Windows では PATH より先に System32 の bash.exe（WSL）に当たる。"""
+    return tool("bash")
 
 
 def found(pattern: str, text: str, flags: int = 0) -> re.Match[str]:
@@ -59,6 +67,23 @@ class Base(unittest.TestCase):
     def put(self, path: pathlib.Path, text: str) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+
+
+class Places(unittest.TestCase):
+    def test_herdr_places_follow_the_order_herdr_reads(self) -> None:
+        # 順は herdr 0.9.5 の src/config/io.rs。XDG はどの OS でも先
+        over, remote = ("herdr", "agent-detection", "claude.toml"), ("herdr", "agent-detection", "remote", "claude.toml")
+        full = {"HOME": "h", "USERPROFILE": "u", "APPDATA": "a", "LOCALAPPDATA": "l"}
+        cases: tuple[tuple[dict[str, str], bool, tuple[str, ...], tuple[str, ...]], ...] = (
+            (full, False, ("h", ".config"), ("h", ".local", "state")),
+            (full, True, ("a",), ("l",)),
+            ({"HOME": "h", "USERPROFILE": "u"}, True, ("u", "AppData", "Roaming"), ("u", "AppData", "Local")),
+            ({"HOME": "h"}, True, ("h", ".config"), ("h", ".local", "state")),
+            ({**full, "XDG_CONFIG_HOME": "c", "XDG_STATE_HOME": "s"}, True, ("c",), ("s",)),
+            ({**full, "XDG_CONFIG_HOME": "c", "XDG_STATE_HOME": "s"}, False, ("c",), ("s",)))
+        for env, windows, conf, state in cases:
+            with self.subTest(env=env, windows=windows):
+                self.assertEqual(sl.herdr_paths(env, windows), (pathlib.Path(*conf, *over), pathlib.Path(*state, *remote)))
 
 
 class Compose(Base):
@@ -172,10 +197,9 @@ class Refresh(Base):
         self.assertEqual(saved.read_text(encoding="utf-8"), "# 手で書いた\n" + BASE)
 
 
-@unittest.skipIf(os.name == "nt", "statusline は macOS と Linux だけ（リンクを張る権限も Windows では要る）")
 class Setup(Base):
     def account(self, settings: Mapping[str, object] | None = None) -> tuple[str, pathlib.Path]:
-        conf = self.home / ".claude-x"
+        conf = self.home / ".claude x"   # 空白の在るパスでも（Windows の利用者の名前に多い）
         root = self.home / "cache" / "tiers" / "0.9.0"
         root.mkdir(parents=True)
         self.put(conf / "plugins" / "installed_plugins.json", json.dumps(
@@ -222,14 +246,26 @@ class Setup(Base):
         self.assertIn("できなかった", err.getvalue())
         self.assertEqual(out.getvalue(), "")
 
-    def test_windows_stops_at_the_door_with_the_reason(self) -> None:
+    def test_the_link_moves_to_the_new_version_even_when_the_old_one_is_gone(self) -> None:
+        link, old, new = self.home / "data" / "current", self.home / "v1", self.home / "v 2"
+        link.parent.mkdir()
+        for d in (old, new):
+            d.mkdir()
+            (d / "name").write_text(d.name, encoding="utf-8")
+        sl.point_link(link, str(old))
+        self.assertTrue(sl.is_link(link))
+        shutil.rmtree(old)   # Claude Code は古い版の置き場を後で消す
+        self.assertEqual(sl.main(["link", str(link.parent), str(new)], stdout=io.StringIO(), env=self.env), 0)
+        self.assertEqual((link / "name").read_text(encoding="utf-8"), "v 2")
+        self.assertEqual([p.name for p in link.parent.iterdir()], ["current"], "張り替えの途中の物を残さない")
+
+    def test_windows_without_jq_writes_nothing_and_says_how_to_get_it(self) -> None:
         conf, _ = self.account()
-        settings = pathlib.Path(conf, "settings.json")
-        out, err = io.StringIO(), io.StringIO()
-        self.assertEqual(sl.main(["setup", "--config-dir", conf], stdout=out, env=self.env, stderr=err, platform="win32"), 1)
-        self.assertIn("macOS と Linux だけ", err.getvalue())
-        self.assertFalse(os.path.lexists(sl.data_link(conf)), "リンクを張らない")
-        self.assertFalse(settings.exists() and "statusLine" in settings.read_text(encoding="utf-8"), "statusLine を書かない")
+        err = io.StringIO()
+        with unittest.mock.patch.object(shutil, "which", lambda name: None):
+            self.assertEqual(sl.main(["setup", "--config-dir", conf], stdout=io.StringIO(), env=self.env, stderr=err, windows=True), 1)
+        self.assertIn("winget install jqlang.jq", err.getvalue())
+        self.assertFalse(pathlib.Path(conf, "settings.json").exists())
 
     def test_a_real_folder_at_the_link_is_not_replaced(self) -> None:
         conf, _ = self.account()
@@ -237,7 +273,7 @@ class Setup(Base):
         ok, said = sl.setup_one(conf)
         self.assertFalse(ok)
         self.assertIn("リンクでない", said)
-        self.assertTrue(sl.data_link(conf).is_dir() and not sl.data_link(conf).is_symlink())
+        self.assertTrue(sl.data_link(conf).is_dir() and not sl.is_link(sl.data_link(conf)))
 
     def test_unreadable_settings_are_not_overwritten(self) -> None:
         conf, _ = self.account()
@@ -254,24 +290,35 @@ class Setup(Base):
             sys.stderr = real
 
 
-@unittest.skipIf(os.name == "nt", "フックと statusline は macOS と Linux だけ")
 class Shell(Base):
     """SessionStart のフックと、statusline.sh が refresh を起動する条件。"""
 
+    def version(self, name: str) -> pathlib.Path:
+        """入れた tiers の版 1 つ（フックが起動する物だけを写した置き場）。"""
+        root = self.home / "the cache" / name
+        for part in ("bin", "hooks", "lib"):
+            shutil.copytree(sl.ROOT / part, root / part, ignore=shutil.ignore_patterns("__pycache__"))
+        return root
+
     def hook(self, data: pathlib.Path, root: pathlib.Path) -> None:
-        (command,) = [h["command"] for g in json.loads((sl.ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
+        (command,) = [h["command"] for g in json.loads((root / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]["SessionStart"]
                       for h in g["hooks"]]
-        subprocess.run(["sh", "-c", command], env={**os.environ, "CLAUDE_PLUGIN_DATA": str(data), "CLAUDE_PLUGIN_ROOT": str(root)}, check=True)
+        # Claude Code は、シェルに渡す前に置き場の名前を埋める。Windows でも / で区切る（plugins-reference の Environment variables）
+        for name, path in (("CLAUDE_PLUGIN_DATA", data), ("CLAUDE_PLUGIN_ROOT", root)):
+            command = command.replace("${%s}" % name, path.as_posix())
+        got = subprocess.run([bash(), "-c", command], capture_output=True, text=True, encoding="utf-8", check=True)
+        self.assertEqual(got.stdout, "", "会話に字を出さない")
 
     def test_the_hook_moves_only_a_link_setup_made(self) -> None:
-        data, old, new = self.home / "data", self.home / "v1", self.home / "v2"
-        for d in (data, old, new):
-            d.mkdir()
+        data, old, new = self.home / "data", self.version("v1"), self.version("v2")
+        data.mkdir()
         self.hook(data, new)
         self.assertFalse(os.path.lexists(data / "current"), "setup を打っていないアカウントには張らない")
-        os.symlink(old, data / "current")
+        sl.point_link(data / "current", str(old))
         self.hook(data, new)
-        self.assertEqual(os.readlink(data / "current"), str(new))
+        self.assertTrue(os.path.samefile(data / "current", new))
+        self.hook(data, new)
+        self.assertTrue(os.path.samefile(data / "current", new))
         os.unlink(data / "current")
         (data / "current").mkdir()
         self.hook(data, new)
@@ -279,13 +326,12 @@ class Shell(Base):
 
     def test_the_hook_makes_the_link_the_statusline_points_to(self) -> None:
         # 写した settings.json で、statusLine がこのアカウントのリンクを指すのにリンクが無い（新しい設定のフォルダ）
-        config, root = self.home / "config", self.home / "v2"
+        config, root = self.home / "config", self.version("v2")
         data = config / "plugins" / "data" / sl.DATA_NAME
         data.mkdir(parents=True)
-        root.mkdir()
         (config / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": sl.command_for(str(config))}}), encoding="utf-8")
         self.hook(data, root)
-        self.assertEqual(os.readlink(data / "current"), str(root))
+        self.assertTrue(os.path.samefile(data / "current", root))
         os.unlink(data / "current")
         (config / "settings.json").write_text(json.dumps({"statusLine": {"type": "command", "command": "/elsewhere/statusline.sh"}}), encoding="utf-8")
         self.hook(data, root)
@@ -295,9 +341,10 @@ class Shell(Base):
         # statusline/ を写し、bin/tiers-statusline を、起動されたら印のファイルを書く偽物にする。(写した先, 起動したかを見る関数)
         top = self.home / "tiers"
         shutil.copytree(sl.ROOT / "statusline", top / "statusline")
-        (top / "bin").mkdir()
+        shutil.copytree(sl.ROOT / "lib", top / "lib", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(sl.ROOT / "bin" / "vendor", top / "bin" / "vendor")
         fake, called = top / "bin" / "tiers-statusline", self.home / "called"
-        fake.write_text(f"#!/bin/sh\ntouch '{called}'\n", encoding="utf-8")
+        fake.write_text(f"#!/bin/sh\ntouch '{called.as_posix()}'\n", encoding="utf-8", newline="\n")
         fake.chmod(0o755)
         env = {**os.environ, "HERDR_ENV": "1", "HERDR_PANE_ID": "", "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"),
                "XDG_STATE_HOME": str(self.home / ".local" / "state"), "XDG_CACHE_HOME": str(self.home / "cache"), "TMPDIR": str(self.home)}
@@ -307,12 +354,12 @@ class Shell(Base):
         def started() -> bool:
             if called.exists():
                 called.unlink()
-            subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
+            subprocess.run([bash(), str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
                            env=env, capture_output=True, text=True, encoding="utf-8", check=True)
             for _ in range(50):   # 裏で起動するので、少し待つ
                 if called.exists():
                     return True
-                subprocess.run(["sleep", "0.1"])
+                time.sleep(0.1)
             return False
         return top, started
 
@@ -324,7 +371,7 @@ class Shell(Base):
         old = self.home / "oldpy"
         old.mkdir()
         for name in ["python3", "python", "py"] + [f"python3.{n}" for n in range(11, 21)]:
-            (old / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            (old / name).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
             (old / name).chmod(0o755)
         return top, {**self.sh_env, "PATH": f"{old}{os.pathsep}{os.environ['PATH']}"}
 
@@ -371,12 +418,12 @@ class Shell(Base):
         top, env = self.launcher_with_no_python_3_11()
         self.put(self.remote, BASE)
         stamp = self.over.with_name(self.over.name + ".tiers-failed")
-        subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
+        subprocess.run([bash(), str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
                        env=env, capture_output=True, text=True, encoding="utf-8", check=True)
         for _ in range(50):   # 裏で起動するので、少し待つ
             if stamp.exists():
                 break
-            subprocess.run(["sleep", "0.1"])
+            time.sleep(0.1)
         self.assertTrue(stamp.exists(), "入口が落ちたときも失敗の印を残す")
         self.assertFalse(self.over.exists())
 
@@ -390,12 +437,12 @@ class Shell(Base):
         os.utime(top / "statusline" / "claude-rule.toml", (1, 1))
         self.put(self.over, sl.MARK + "\n" + BASE)
         os.utime(self.over, (500, 500))
-        subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
+        subprocess.run([bash(), str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
                        env=env, capture_output=True, text=True, encoding="utf-8", check=True)
         for _ in range(50):   # 裏で起動するので、少し待つ
             if self.over.stat().st_mtime > 1000:
                 break
-            subprocess.run(["sleep", "0.1"])
+            time.sleep(0.1)
         self.assertGreater(self.over.stat().st_mtime, 1000, "上書きの時刻を進めて、次の描画で起動し直さない")
         self.assertFalse(self.over.with_name(self.over.name + ".tiers-failed").exists(), "上書きがあるときは印を書かない")
 
@@ -405,21 +452,21 @@ class Shell(Base):
         # わざと印を付けないので、statusline.sh が代わりに印を書くと、書き終わったルールを次に配り直すまで取り直さない
         top, _ = self.starter()
         done = self.home / "refresh-done"
-        (top / "bin" / "tiers-statusline").write_text(f"#!/bin/sh\n: > '{done}'\nexit 1\n", encoding="utf-8")
+        (top / "bin" / "tiers-statusline").write_text(f"#!/bin/sh\n: > '{done.as_posix()}'\nexit 1\n", encoding="utf-8", newline="\n")
         (top / "bin" / "tiers-statusline").chmod(0o755)
         self.put(self.remote, BASE)
-        subprocess.run(["bash", str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
+        subprocess.run([bash(), str(top / "statusline" / "statusline.sh")], input='{"model": {"display_name": "Opus"}}',
                        env=self.sh_env, capture_output=True, text=True, encoding="utf-8", check=True)
         for _ in range(50):   # 裏で起動するので、少し待つ
             if done.exists():
                 break
-            subprocess.run(["sleep", "0.1"])
-        subprocess.run(["sleep", "0.3"])
+            time.sleep(0.1)
+        time.sleep(0.3)
         self.assertTrue(done.exists())
         self.assertFalse(self.over.with_name(self.over.name + ".tiers-failed").exists(), "Python の失敗には印を書き足さない")
 
 
-@unittest.skipIf(os.name == "nt", "statusline.sh は macOS と Linux だけで動く")
+@unittest.skipIf(os.name == "nt", "PATH を決めたコマンドだけに絞るリンクを張る権限が Windows では要る")
 class BranchPrKey(unittest.TestCase):
     """statusline.sh の branch_pr_info が、作業場とブランチごとの PR の控えを読む所。"""
 
@@ -506,7 +553,7 @@ class BranchPrKey(unittest.TestCase):
         self.assertEqual(self.fetch_with_gh_user(""), "7\tnone")
 
 
-@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く")
+@unittest.skipIf(os.name == "nt", "Windows では ps でなく winproc で探す（libs/winproc/tests）")
 class FindClaude(unittest.TestCase):
     """bg-count.sh の find_claude が、背景の Bash の親の Claude を探す所。ps と readlink は PATH の偽物で答える。"""
 
@@ -523,7 +570,7 @@ class FindClaude(unittest.TestCase):
                 f.chmod(0o755)
             script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
             func = found(r"^find_claude\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
-            return subprocess.run(["bash", "-c", func + "find_claude 50"], env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"},
+            return subprocess.run([bash(), "-c", func + "find_claude 50"], env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"},
                                   capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
     def test_linux_versions_binary_is_found_by_its_executable_path(self) -> None:
@@ -538,8 +585,8 @@ class FindClaude(unittest.TestCase):
 
 
 # macOS だけで走らせていたが、CI は tiers を ubuntu と windows でしか回さず、一度も走っていなかった（2026-11-28 の点検のタスク 900eef）。
-# 起きた時刻は ps の経過時間（etime）で出すので Linux の ps でも読める。見送るのは bg-count.sh の動かない Windows だけ（下の BgAgentsBornEtime と同じ）
-@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
+# 起きた時刻は ps の経過時間（etime）で出すので Linux の ps でも読める。見送るのは ps で読まない Windows だけ（下の BgAgentsBornEtime と同じ）
+@unittest.skipIf(os.name == "nt", "Windows では ps でなく winproc で読む（下の BgWindows）")
 class BgAgentsBorn(unittest.TestCase):
     """bg-count.sh が、Claude のプロセスより前に最後の行を書いた背景のサブエージェントを数えない所。"""
 
@@ -555,19 +602,18 @@ class BgAgentsBorn(unittest.TestCase):
             (sub / "agent-a1.jsonl").write_text(json.dumps({"type": "user", "timestamp": "2020-01-01T00:00:00.000Z",
                                                             "message": {"content": "x"}}) + "\n", encoding="utf-8")
             script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
-            func = found(r"^bg_agents\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
             born = found(r"^born=\"\"\n.*?(?=^echo )", script, re.M | re.S)[0]
-            got = subprocess.run(["bash", "-c", func + "claude_pid=$$\n" + born + 'bg_agents "$1" "$born"', "_", str(t)],
+            got = subprocess.run([bash(), "-c", "claude_pid=$$\n" + born + 'echo "$born"'],
                                  env={**os.environ, "LC_ALL": "ja_JP.UTF-8", "LANG": "ja_JP.UTF-8"},
                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
-            self.assertEqual(got, "0")
+            self.assertEqual(tiers_bg.agents(str(t), None), 1, "時刻が読めなければ、走っていると数える記録")
+            self.assertEqual(tiers_bg.agents(str(t), int(got)), 0)
 
 
-@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
 class BgAgentsEnded(unittest.TestCase):
-    """bg-count.sh の bg_agents が、終わりの知らせの無い背景のサブエージェントを、その記録の最後の会話の行で見分ける所。"""
+    """tiers_bg の agents が、終わりの知らせの無い背景のサブエージェントを、その記録の最後の会話の行で見分ける所。"""
 
-    def count(self, last: Mapping[str, object]) -> str:
+    def count(self, last: Mapping[str, object]) -> int:
         # 親の記録に終わりの知らせは無い（下請けが立てた孫の下請けの知らせは、親の記録に来ない）
         with tempfile.TemporaryDirectory() as d:
             t = pathlib.Path(d, "s.jsonl")
@@ -576,28 +622,25 @@ class BgAgentsEnded(unittest.TestCase):
             sub.mkdir(parents=True)
             (sub / "agent-a1.meta.json").write_text('{"requestShape": "background", "parentAgentId": "a0"}', encoding="utf-8")
             (sub / "agent-a1.jsonl").write_text(json.dumps({"timestamp": "2026-12-23T11:14:27.143Z", **last}) + "\n", encoding="utf-8")
-            script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
-            func = found(r"^bg_agents\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
-            return subprocess.run(["bash", "-c", func + 'bg_agents "$1"', "_", str(t)],
-                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
+            return tiers_bg.agents(str(t), None)
 
     def test_only_a_subagent_whose_own_record_is_open_is_counted(self) -> None:
         def said(kind: str, *parts: Mapping[str, object]) -> dict[str, object]:
             return {"type": kind, "message": {"content": list(parts)}}
         use = {"type": "tool_use", "name": "Bash", "input": {}}
-        cases: tuple[tuple[str, dict[str, object], str], ...] = (
-            ("答えて終わった", said("assistant", {"type": "text", "text": "済んだ"}), "0"),
-            ("止められた", said("user", {"type": "text", "text": "[Request interrupted by user]"}), "0"),
-            ("ツールの途中で止められた", said("user", {"type": "text", "text": "[Request interrupted by user for tool use]"}), "0"),
-            ("ツールを呼んだ", said("assistant", {"type": "text", "text": "見る"}, use), "1"),
-            ("ツールの結果を受けた", said("user", {"type": "tool_result", "content": "ok"}), "1"),
-            ("頼みを受けた", said("user", {"type": "text", "text": "調べて"}), "1"))
+        cases: tuple[tuple[str, dict[str, object], int], ...] = (
+            ("答えて終わった", said("assistant", {"type": "text", "text": "済んだ"}), 0),
+            ("止められた", said("user", {"type": "text", "text": "[Request interrupted by user]"}), 0),
+            ("ツールの途中で止められた", said("user", {"type": "text", "text": "[Request interrupted by user for tool use]"}), 0),
+            ("ツールを呼んだ", said("assistant", {"type": "text", "text": "見る"}, use), 1),
+            ("ツールの結果を受けた", said("user", {"type": "tool_result", "content": "ok"}), 1),
+            ("頼みを受けた", said("user", {"type": "text", "text": "調べて"}), 1))
         for why, last, n in cases:
             with self.subTest(why):
                 self.assertEqual(self.count(last), n)
 
 
-@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
+@unittest.skipIf(os.name == "nt", "Windows では ps でなく winproc で読む（下の BgWindows）")
 class BgAgentsBornEtime(unittest.TestCase):
     """bg-count.sh が、Claude のプロセスの起きた時刻を BSD の date に頼らず ps の経過時間で出す所。"""
 
@@ -613,7 +656,7 @@ class BgAgentsBornEtime(unittest.TestCase):
             script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
             born = found(r"^born=\"\"\n.*?(?=^echo )", script, re.M | re.S)[0]
             now = int(subprocess.run(["date", "+%s"], capture_output=True, text=True, encoding="utf-8").stdout)
-            out = subprocess.run(["bash", "-c", "claude_pid=77\n" + born + 'echo "$born"'], env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"},
+            out = subprocess.run([bash(), "-c", "claude_pid=77\n" + born + 'echo "$born"'], env={**os.environ, "PATH": f"{d}:{os.environ['PATH']}"},
                                  capture_output=True, text=True, encoding="utf-8").stdout.strip()
             return now, out
 
@@ -627,7 +670,7 @@ class BgAgentsBornEtime(unittest.TestCase):
             self.assertAlmostEqual(int(out), now - secs, delta=5, msg=etime)
 
 
-@unittest.skipIf(os.name == "nt", "bg-count.sh は macOS と Linux だけで動く（Windows の bash は WSL の bash.exe に当たることもある）")
+@unittest.skipIf(os.name == "nt", "Windows では ps でなく winproc で読む（下の BgWindows）")
 class BgPidsNarrowPane(unittest.TestCase):
     """bg-count.sh の bg_pids が、幅の狭いペイン（Claude Code が statusline に渡す COLUMNS が小さい）でも裏のシェルを数える所。"""
 
@@ -637,12 +680,78 @@ class BgPidsNarrowPane(unittest.TestCase):
         script = (sl.ROOT / "statusline" / "bg-count.sh").read_text(encoding="utf-8")
         func = found(r"^bg_pids\(\) \{\n.*?^\}\n", script, re.M | re.S)[0]
         long = "/home/u/" + "x" * 120 + "/shell-snapshots/snapshot-bash-1-a.sh"
-        got = subprocess.run(["bash", "-c", func + f'bash -c ": {long}; sleep 5; :" &\nkid=$!\nsleep 0.5\nbg_pids $$ | wc -l\nkill $kid'],
+        got = subprocess.run([bash(), "-c", func + f'bash -c ": {long}; sleep 5; :" &\nkid=$!\nsleep 0.5\nbg_pids $$ | wc -l\nkill $kid'],
                              env={**os.environ, "COLUMNS": "40"}, capture_output=True, text=True, encoding="utf-8").stdout.strip()
         self.assertEqual(got, "1")
 
 
-@unittest.skipIf(os.name == "nt", "statusline.sh は macOS と Linux だけで動く")
+class BgWindows(unittest.TestCase):
+    """tiers_bg が、Windows で会話の直下のシェルを数える所。"""
+
+    def test_the_shells_of_both_tools_count_and_the_marked_watcher_does_not(self) -> None:
+        bash_tool = '"C:\\Program Files\\Git\\bin\\bash.exe" -c "source /c/Users/u/.claude/shell-snapshots/snapshot-bash-a.sh && eval \'%s\'"'
+        commands = [bash_tool % "sleep 60", bash_tool % "while :; do sleep 9; done # herdr:ignore",
+                    'cmd.exe /d /s /c "pwsh.exe -Command $s = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT"',
+                    "claude.exe rg", '"C:\\Program Files\\Git\\bin\\bash.exe" -c "bash hooks/run-python.sh"', None]
+        self.assertEqual(tiers_bg.shells(commands), 2)
+
+    def test_only_what_hangs_under_the_talk_is_counted(self) -> None:
+        # 会話 20 の直下は 30・31（裏のシェル）と 32（この処理を起動した statusline）。40 は 30 の孫で、21 はほかの会話の物
+        from vendor import winproc
+        procs = {pid: winproc.Proc(parent, "bash.exe") for pid, parent in ((30, 20), (31, 20), (32, 20), (40, 30), (21, 10))}
+        with unittest.mock.patch.multiple(winproc, table=lambda: procs, claude_chain=lambda: ([99, 32, 20], 20),
+                                          command=lambda pid: "source /x/shell-snapshots/snapshot-bash-a.sh"):
+            self.assertEqual(tiers_bg.windows(""), 2)
+
+    def test_a_talk_that_is_not_found_leaves_a_reason(self) -> None:
+        from vendor import winproc
+        err = io.StringIO()
+        with unittest.mock.patch.multiple(winproc, table=lambda: {9: winproc.Proc(1, "node.exe")}, claude_chain=lambda: ([9], None)), \
+                contextlib.redirect_stderr(err):
+            self.assertEqual(tiers_bg.windows(""), 0)
+        self.assertIn("会話の Claude が見つからない（親の名前: node.exe）", err.getvalue())
+
+
+@unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
+class Sends(Base):
+    """statusline.sh を丸ごと走らせ、画面に出す行と、herdr と使用率の控えへ送る物を見る。herdr は PATH の偽物で、受けた引数を書き残す。"""
+
+    def test_a_background_talk_reaches_the_pane_that_shows_it(self) -> None:
+        bin_, got = self.home / "bin", self.home / "got"
+        bin_.mkdir()
+        panes = {"result": {"panes": [{"pane_id": "w2:p1", "workspace_id": "w2", "agent": "claude", "cwd": "/w/b"}]}}
+        front = {"result": {"process_info": {"foreground_processes": [{"argv": ["claude", "attach", "job1"]}]}}}
+        self.put(self.home / "panes.json", json.dumps(panes))
+        self.put(self.home / "front.json", json.dumps(front))
+        home = self.home.as_posix()
+        (bin_ / "herdr").write_text(
+            f'#!/bin/sh\ncase "$1 $2" in\n  "pane list") cat "{home}/panes.json" ;;\n  "pane process-info") cat "{home}/front.json" ;;\n'
+            f'  "pane report-metadata") printf \'%s\\n\' "$@" > "{home}/got.part"; mv "{home}/got.part" "{home}/got" ;;\nesac\n',
+            encoding="utf-8", newline="\n")
+        (bin_ / "herdr").chmod(0o755)
+        asked = {"model": {"display_name": "Opus 5.6"}, "effort": {"level": "high"}, "cwd": str(self.home), "context_window": {
+            "current_usage": {"input_tokens": 1000}, "used_percentage": 9, "context_window_size": 200000},
+            "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": 9999999999}, "seven_day": {"used_percentage": 20, "resets_at": 9999999999}}}
+        env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", "HERDR_WORKSPACE_ID": "w1",
+               "CLAUDE_JOB_DIR": str(self.home / "jobs" / "job1"), "CLAUDE_CONFIG_DIR": str(self.home / ".claude-x"), "HOME": str(self.home),
+               "XDG_CONFIG_HOME": str(self.home / "conf"), "XDG_STATE_HOME": str(self.home / "state"), "XDG_CACHE_HOME": str(self.home / "cache"),
+               "TMPDIR": str(self.home)}
+        out = subprocess.run([bash(), str(sl.ROOT / "statusline" / "statusline.sh")], input=json.dumps(asked), env=env,
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        self.assertIn("Opus 5.6/high", out)
+        for _ in range(200):   # Windows では送るのは裏の回なので、少し待つ
+            if got.exists():
+                break
+            time.sleep(0.1)
+        sent = got.read_text(encoding="utf-8").split("\n")
+        self.assertEqual(sent[2], "w2:p1", "環境変数のペインでなく、attach の居るペイン")
+        self.assertIn("lim=ctx 9%    5h 10%   7d 20%", sent)
+        self.assertIn("mdl=O56/hi", sent)
+        limits = json.loads((self.home / "cache" / "claude-limits" / "x.json").read_text(encoding="utf-8"))
+        self.assertEqual((limits["five_hour"]["used_percentage"], limits["seven_day"]["used_percentage"]), (10, 20))
+
+
+@unittest.skipIf(os.name == "nt", "関数だけを切り出すと、Windows の jq の改行をそろえる包みが外れる（丸ごとの動きは上の Sends）")
 @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq と bash が要る")
 class BgPane(unittest.TestCase):
     """statusline.sh の bg_pane が、裏の会話（claude --bg）の送る先を、環境変数でなく `claude attach <job の id>` の居るペインで決める所。
@@ -666,7 +775,7 @@ class BgPane(unittest.TestCase):
             script = (sl.ROOT / "statusline" / "statusline.sh").read_text(encoding="utf-8")
             funcs = "".join(found(rf"^{n}\(\) \{{\n.*?^\}}\n", script, re.M | re.S)[0] for n in ("shows_job", "bg_pane"))
             env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "TMPDIR": d}
-            out = subprocess.run(["bash", "-c", funcs + 'bg_pane "$1" "$2"', "_", "job1", cwd],
+            out = subprocess.run([bash(), "-c", funcs + 'bg_pane "$1" "$2"', "_", "job1", cwd],
                                  env=env, capture_output=True, text=True, encoding="utf-8").stdout.strip()
             cache = pathlib.Path(d, "tiers-bg-pane-job1")
             return out, cache.read_text(encoding="utf-8").strip() if cache.exists() else None

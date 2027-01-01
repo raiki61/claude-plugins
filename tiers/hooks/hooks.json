@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=\"${CLAUDE_PLUGIN_DATA}/current\"; if [ -L \"$d\" ]; then [ \"$(readlink \"$d\")\" != \"${CLAUDE_PLUGIN_ROOT}\" ] && ln -sfn \"${CLAUDE_PLUGIN_ROOT}\" \"$d\" 2>/dev/null; elif [ ! -e \"$d\" ] && grep -qF \"\\\"$d/statusline/statusline.sh\\\"\" \"${CLAUDE_PLUGIN_DATA%/plugins/data/*}/settings.json\" 2>/dev/null; then ln -sfn \"${CLAUDE_PLUGIN_ROOT}\" \"$d\" 2>/dev/null; fi; exit 0"
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/point-current.sh\" \"${CLAUDE_PLUGIN_DATA}\" \"${CLAUDE_PLUGIN_ROOT}\""
           }
         ]
       }
