@@ -74,7 +74,7 @@ herdr（端末を作業場とペインに分けて並べ、中の AI の会話�
 
 ### Windows（2027-01-01。タスク 73d442）
 
-前は `tiers-statusline` が Windows の入口で断っていた。Claude Code は Windows でも、Git for Windows が入っていれば statusLine のコマンドを Git Bash で起動する（[statusline の文書](https://code.claude.com/docs/en/statusline)の Windows configuration）ので、スクリプトは同じ物を使い、OS で割れる所だけを分けた。macOS と Linux の道は替えていない。
+前は `tiers-statusline` が Windows の入口で断っていた。Claude Code は Windows でも、Git for Windows が入っていれば statusLine のコマンドを Git Bash で起動する（[statusline の文書](https://code.claude.com/docs/en/statusline)の Windows configuration）ので、スクリプトは同じ物を使い、OS で割れる所だけを分けた。macOS と Linux の動きは替えていない（フックの 1 行とサブエージェントの数え方は、どの OS でも別のファイルに移した）。
 
 - **リンクはジャンクションで張る。** シンボリックリンクは管理者か開発者モードが要るが、フォルダへのジャンクションは要らない。入れた版を指す `current` をジャンクションにするのは Scoop と同じ形（[install.ps1](https://github.com/ScoopInstaller/Scoop/blob/master/lib/install.ps1) の `link_current`）。statusLine の指す先と点検が macOS・Linux と同じになるので、版に依らない入口のスクリプトを写して置く形（works-dispatch の `limits-entry.py`）は採らなかった。写した入口は、プラグインを上げても古いままになる。Git Bash の `ln -s` は既定でフォルダを写すので、フックは張り替えが要るときだけ `tiers-statusline link` を起動する。
 - **裏の作業は Win32 の関数で数える。** Git Bash の `ps` は、Windows の処理の番号・親・経過時間・コマンド行を出せない。works-dispatch が持っていた部品をライブラリ `libs/winproc/` に切り出して両方が使い、`lib/tiers_bg.py` が会話の直下のシェルを数える。Windows の Claude Code は PowerShell のツールも持つので、それも数える（コマンド行に残る環境変数 `CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT`〔Claude Code が打つ中身を渡す変数。文書には無く、2027-01-01 に 2.1.358 で見た。https://code.claude.com/docs/en/tools-reference 〕で見分ける）。打つ中身はコマンド行に無いので、PowerShell のツールで起動した見張りには、数えない印 `herdr:ignore` が効かない。

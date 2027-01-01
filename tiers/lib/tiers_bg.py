@@ -139,12 +139,13 @@ def windows(transcript: str) -> int:
     """Windows で、この処理を起動した会話の、シェルとサブエージェントの本数。会話の Claude が見つからなければ、シェルを数えずに訳を標準エラーに出す。"""
     from vendor import winproc
     chain, claude = winproc.claude_chain()
+    procs = winproc.table()
     if claude is None:
-        procs = winproc.table()
         print(f"{time.strftime('%m-%dT%H:%M:%S')} {os.environ.get('HERDR_PANE_ID') or '?'} bg-count: 会話の Claude が見つからない"
               f"（親の名前: {'<'.join(procs[p].name for p in chain if p in procs)}）", file=sys.stderr)
         return agents(transcript, None) if transcript else 0
-    kids = [pid for pid, p in winproc.table().items() if p.parent == claude and pid not in chain]
+    # 親の番号は、前の会話の物を使い回した番号のことがある。ancestors は、子より後に起きた親をたどらない
+    kids = [pid for pid, p in procs.items() if p.parent == claude and pid not in chain and winproc.ancestors(pid, procs)[1:2] == [claude]]
     return shells(map(winproc.command, kids)) + (agents(transcript, winproc.started(claude)) if transcript else 0)
 
 

@@ -61,7 +61,8 @@ if [ "${1:-}" != --send ]; then
     # herdr の置き場。tiers_statusline.py の herdr_paths と同じ決まり（Windows は %APPDATA% と %LOCALAPPDATA%）
     hd_conf="$HOME/.config" hd_state="$HOME/.local/state"
     if [ -n "$win" ]; then
-      hd_conf="${APPDATA:-${USERPROFILE:-$HOME}/AppData/Roaming}" hd_state="${LOCALAPPDATA:-${USERPROFILE:-$HOME}/AppData/Local}"
+      hd_conf="${APPDATA:-${USERPROFILE:+$USERPROFILE/AppData/Roaming}}" hd_state="${LOCALAPPDATA:-${USERPROFILE:+$USERPROFILE/AppData/Local}}"
+      hd_conf="${hd_conf:-$HOME/.config}" hd_state="${hd_state:-$HOME/.local/state}"
     fi
     hd_over="${XDG_CONFIG_HOME:-$hd_conf}/herdr/agent-detection/claude.toml"
     hd_remote="${XDG_STATE_HOME:-$hd_state}/herdr/agent-detection/remote/claude.toml"
@@ -97,6 +98,8 @@ if [ -n "$win" ]; then
     printf '%s' "$json" | "$here/statusline.sh" --send >/dev/null 2>>"$err_log" &
     exit 0
   fi
+  # CLAUDE_PID は Claude Code が子に渡す会話の処理の番号（https://code.claude.com/docs/en/env-vars 。statusLine のコマンドにも届くのを
+  # 2027-01-01 に 2.1.358 で見た）
   sending="${TMPDIR:-/tmp}/tiers-sending-${CLAUDE_PID:-none}"
   if ! mkdir "$sending" 2>/dev/null; then
     [ -n "$(find "$sending" -maxdepth 0 -mmin +1 2>/dev/null)" ] || exit 0

@@ -696,10 +696,12 @@ class BgWindows(unittest.TestCase):
         self.assertEqual(tiers_bg.shells(commands), 2)
 
     def test_only_what_hangs_under_the_talk_is_counted(self) -> None:
-        # 会話 20 の直下は 30・31（裏のシェル）と 32（この処理を起動した statusline）。40 は 30 の孫で、21 はほかの会話の物
+        # 会話 20 の直下は 30・31（裏のシェル）と 32（この処理を起動した statusline）。40 は 30 の子で、21 はほかの会話の物。33 は、20 の番号を
+        # 前に持っていた別の会話が残したシェル（親を名乗る 20 より先に起きている）
         from vendor import winproc
-        procs = {pid: winproc.Proc(parent, "bash.exe") for pid, parent in ((30, 20), (31, 20), (32, 20), (40, 30), (21, 10))}
+        procs = {pid: winproc.Proc(parent, "bash.exe") for pid, parent in ((20, 1), (30, 20), (31, 20), (32, 20), (33, 20), (40, 30), (21, 10))}
         with unittest.mock.patch.multiple(winproc, table=lambda: procs, claude_chain=lambda: ([99, 32, 20], 20),
+                                          started=lambda pid: 50.0 if pid == 33 else 100.0,
                                           command=lambda pid: "source /x/shell-snapshots/snapshot-bash-a.sh"):
             self.assertEqual(tiers_bg.windows(""), 2)
 
@@ -716,6 +718,13 @@ class BgWindows(unittest.TestCase):
 class Sends(Base):
     """statusline.sh を丸ごと走らせ、画面に出す行と、herdr と使用率の控えへ送る物を見る。herdr は PATH の偽物で、受けた引数を書き残す。"""
 
+    def talk(self) -> str:
+        """走っている背景のサブエージェントが 1 本在る会話の記録。この試験を Claude の下で走らせても数えるよう、時刻は先の物にする。"""
+        self.put(self.home / "talk.jsonl", "")
+        self.put(self.home / "talk" / "subagents" / "agent-a1.meta.json", '{"requestShape": "background"}')
+        self.put(self.home / "talk" / "subagents" / "agent-a1.jsonl", '{"type": "user", "timestamp": "2999-01-01T00:00:00Z", "message": {}}\n')
+        return str(self.home / "talk.jsonl")
+
     def test_a_background_talk_reaches_the_pane_that_shows_it(self) -> None:
         bin_, got = self.home / "bin", self.home / "got"
         bin_.mkdir()
@@ -729,7 +738,7 @@ class Sends(Base):
             f'  "pane report-metadata") printf \'%s\\n\' "$@" > "{home}/got.part"; mv "{home}/got.part" "{home}/got" ;;\nesac\n',
             encoding="utf-8", newline="\n")
         (bin_ / "herdr").chmod(0o755)
-        asked = {"model": {"display_name": "Opus 5.6"}, "effort": {"level": "high"}, "cwd": str(self.home), "context_window": {
+        asked = {"transcript_path": self.talk(), "model": {"display_name": "Opus 5.6"}, "effort": {"level": "high"}, "cwd": str(self.home), "context_window": {
             "current_usage": {"input_tokens": 1000}, "used_percentage": 9, "context_window_size": 200000},
             "rate_limits": {"five_hour": {"used_percentage": 10, "resets_at": 9999999999}, "seven_day": {"used_percentage": 20, "resets_at": 9999999999}}}
         env = {**os.environ, "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "HERDR_ENV": "1", "HERDR_PANE_ID": "w1:p1", "HERDR_WORKSPACE_ID": "w1",
@@ -739,6 +748,7 @@ class Sends(Base):
         out = subprocess.run([bash(), str(sl.ROOT / "statusline" / "statusline.sh")], input=json.dumps(asked), env=env,
                              capture_output=True, text=True, encoding="utf-8", check=True).stdout
         self.assertIn("Opus 5.6/high", out)
+        self.assertRegex(out, r"(?m)^⧖ バックグラウンド作業中 [1-9]\d* 本$")
         for _ in range(200):   # Windows では送るのは裏の回なので、少し待つ
             if got.exists():
                 break
