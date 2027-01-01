@@ -250,8 +250,7 @@ class Place(unittest.TestCase):
         with mock.patch.object(landqueue, "GRACE", 0):
             self.start(ran.append).join(DEADLINE)
         self.assertEqual(len(ran), 1, self.said)
-        if os.name != "nt":   # Windows では作った処理が居るかを確かめないので、残った場所を消さない（tools.leftovers）
-            self.assertEqual(self.places(), [])
+        self.assertEqual(self.places(), [])
 
 
 if __name__ == "__main__":

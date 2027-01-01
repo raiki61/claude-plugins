@@ -20,7 +20,7 @@ import typing
 import claudex_talk
 from kit import cmdrun, filex
 # 会話の口の形（ports.chat の名前）に入る、画面の読み方とフックの入出力。中身は claudex_screen.py と claudex_hook.py が持つ
-from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PROMPT, START, HookEvent, StartSource, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
+from claudex_hook import CONTEXT_LIMIT, CONTEXT_PREVIEW, PID_ENV, PROMPT, START, HookEvent, StartSource, added_context, event, in_subagent, pre_tool_hook, tool_command  # noqa: F401
 from claudex_screen import input_box, typed  # noqa: F401
 
 if typing.TYPE_CHECKING:
@@ -44,7 +44,6 @@ CONFIG_ENV = "CLAUDE_CONFIG_DIR"   # アカウントの設定のフォルダを�
 # （2026-12-09 に rm・stop・attach で見た）。どちらも見分ける（no_session）
 NO_JOB = ("No job matching", "No session matching")
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"   # Bash のツールの子に渡る、打った会話の id
-PID_ENV = "CLAUDE_PID"   # フックと Bash のツールの子に渡る、その会話の処理（Claude Code）の番号（v2.1.214 から。https://code.claude.com/docs/en/env-vars ）
 JOB_ENV = "CLAUDE_JOB_DIR"   # 裏の会話の処理に渡る、その処理の置き場（名前が短い id）
 EFFORT_ENV = "CLAUDE_EFFORT"   # Bash のツールの子に渡る、打った会話の今の effort
 ENV_FILE = "CLAUDE_ENV_FILE"   # SessionStart のフックに渡る、Bash のツールのコマンドごとに先に走らせるシェルのファイル

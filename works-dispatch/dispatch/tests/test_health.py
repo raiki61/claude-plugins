@@ -10,6 +10,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import time
 import typing
 import unittest
 from unittest import mock
@@ -265,7 +266,6 @@ class Reused(unittest.TestCase):
         self.assertFalse(wakemark.alive(mark, posix=True, starts={os.getpid(): NOW + wakemark.SLACK + 1}))
         self.assertTrue(wakemark.alive({"owner": os.getpid(), "since": 0}, posix=True, starts={os.getpid(): NOW}))   # 前の版の印
 
-    @unittest.skipIf(os.name == "nt", "ps の無い Windows では start_times は ps を読まずに空を返す")
     def test_start_times_read_ps_elapsed(self) -> None:
         out = "  1 10-02:03:04\n 42 05:06\n bad\n"
         def ps(argv: Sequence[str], /, env: Mapping[str, str] | None = None) -> subprocess.CompletedProcess[str]:
@@ -276,6 +276,7 @@ class Reused(unittest.TestCase):
         got = claudex_proc.start_times(ps, now=NOW)
         self.assertEqual(got, {1: NOW - (10 * 86400 + 2 * 3600 + 3 * 60 + 4), 42: NOW - 306})
         self.assertEqual(claudex_proc.start_times(broken), {})
+        self.assertLessEqual(claudex_proc.start_times()[os.getpid()], time.time() + 1)   # この OS の読み方で、この処理が読める
 
 
 class Agents(unittest.TestCase):

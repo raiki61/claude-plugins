@@ -173,7 +173,7 @@ def is_place(path: str | None) -> bool:
 
 def leftovers(entries: Iterable[Worktree], alive: Callable[[int], bool] = procx.alive, exists: Callable[[str], bool] = os.path.exists) -> list[str]:
     """git の worktree の並び（gitx.listed_worktrees）のうち、ツールを走らせる場所で、作った処理がもう居ない物のパスの並び。
-    手放した印（LET_GO）の在る物は、鍵に依らず残り物とみる（処理が居るかを確かめない Windows でも、消し残しを続きから消せる）。
+    手放した印（LET_GO）の在る物は、鍵に依らず残り物とみる（消し残した処理がまだ居ても、続きから消せる）。
     鍵の訳が OWNER と pid の物はその pid の処理が居なければ、ほかの物は親のフォルダがもう無ければ、残り物とみる。ほかの物は、鍵の無い
     物（この版より前の place が作った。この版の place は作っている途中から鍵が在る）と、ほかの訳の鍵（git が作る途中に掛ける
     initializing・人が掛けた物）。鍵の無い物を残り物とみないのは、アカウントごとに入っている版が違う間、前の版のツールが今走っている

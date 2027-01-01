@@ -22,6 +22,7 @@ PROMPT: typing.Final = "UserPromptSubmit"
 # フックが会話に足す文（additionalContext）の上限の字数と、超えたときに会話に入る頭の字数（https://code.claude.com/docs/en/hooks
 # 「capped at 10,000 characters」「a preview of up to the first 2,000 characters」。上限を上げる設定は無い）
 CONTEXT_LIMIT, CONTEXT_PREVIEW = 10000, 2000
+PID_ENV = "CLAUDE_PID"   # フックと Bash のツールの子に渡る、その会話の処理（Claude Code）の番号（v2.1.214 から。https://code.claude.com/docs/en/env-vars ）
 
 
 def event(payload: Payload) -> HookEvent | None:

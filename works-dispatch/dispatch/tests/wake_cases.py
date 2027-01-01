@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import pathlib
@@ -51,7 +50,6 @@ from .typed import company, department, given, pane
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
-    from contextlib import AbstractContextManager
     from typing import Any, Unpack
     from porttypes import AgentStatus, Pane, PaneAgent, Payload, Proc, PromptEnd
     from porttypes import Session
@@ -92,24 +90,16 @@ def stuck_of(line: str) -> str:
     return line[head:line.index("（--nudge", head)]
 
 
+_ENDED: list[subprocess.Popen[bytes]] = []   # dead_pid が終わらせた処理
+
+
 def dead_pid() -> int:
-    """生きていない処理の番号（試験の中で 1 つ起動して終わらせた物）。"""
+    """生きていない処理の番号（試験の中で 1 つ起動して終わらせた物）。Popen を持ち続けるのは、Windows が処理の番号をすぐ使い回すため（処理の
+    handle を持つ間は使い回さない。2026-10-29 の main の CI の windows で、使い回された番号が生きて見えて試験が揺れた。タスク 89e17d）。"""
     p = subprocess.Popen([sys.executable, "-c", "pass"])
     p.wait()
+    _ENDED.append(p)
     return p.pid
-
-
-def posix_kill() -> AbstractContextManager[object]:
-    """posix=True の分岐を回す間の os.kill。Windows では、この試験の処理だけを生きていると見る偽物にする。Windows の os.kill は 0 を
-    渡しても処理を止め、番号の使い回しも早いので、dead_pid() の番号が別の処理に当たると生きて見えたうえ、その処理を止めかねない
-    （2026-10-29 の main の CI の windows で、test_listening… と test_stalled… が揺れた。タスク 89e17d）。POSIX は本物を打つ。"""
-    if os.name != "nt":
-        return contextlib.nullcontext()
-
-    def kill(pid: int, sig: int) -> None:
-        if pid != os.getpid():
-            raise ProcessLookupError(pid)
-    return swap(os, "kill", os.kill)(kill)
 
 
 ME = 4242   # 試験の中の、この会話の処理（Claude Code）の番号

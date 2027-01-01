@@ -41,13 +41,13 @@ def _mark_lock(path: str) -> AbstractContextManager[bool]:
     return filex.lock(path + ".lock")
 
 
-def vacant_watcher(inbox: InboxDir, place: GitDir, posix: bool = os.name != "nt") -> str | None:
+def vacant_watcher(inbox: InboxDir, place: GitDir) -> str | None:
     """席の空いた本社で、席に付いていない会話を再開させる待ち受け（wake_vacant.watch_vacant）が動いていれば、その会話の id。ほかは None
-    （止めた〔token が paused〕・待ち受けの処理が居ない・Windows〔処理を見る口が無い〕）。"""
+    （止めた〔token が paused〕・待ち受けの処理が居ない）。"""
     got = wakestate.read_vacant(inbox, place)
-    if not posix or not got or got.get("token") == "paused":
+    if not got or got.get("token") == "paused":
         return None
-    return got.get("session") if alive({"owner": got.get("pid"), "since": got.get("since")}, None, posix, chat_proc.start_times()) else None
+    return got.get("session") if _runs(got.get("pid"), got.get("since"), chat_proc.start_times()) else None
 
 
 def read_mark(inbox: InboxDir, place: GitDir) -> WakeMark | None:
@@ -110,35 +110,31 @@ def ask_lock(inbox: InboxDir | None, place: GitDir | None, pause: Callable[[floa
         yield
 
 
+def _runs(pid: object, since: object, starts: Mapping[int, float] | None) -> bool:
+    """印に書いた番号 pid の処理が今も居るか。starts（処理の番号 → 起きた時刻。claudex_proc.start_times）を渡せば、その番号の処理が印を書いた
+    時（since）より SLACK 秒より後に起きていれば、番号を使い回した別の処理と見て居ないとする（番号の処理が在るかだけでは、終わった後に
+    同じ番号の処理が起きると生きて見えた）。since の無い・0 の印（前の版の印と試験）は見ない。"""
+    if not isinstance(pid, int) or pid <= 1 or not procx.alive(pid):
+        return False
+    born = (starts or {}).get(pid)
+    return not (born is not None and isinstance(since, (int, float)) and since > 0 and born > since + SLACK)
+
+
 def alive(mark: WakeMark, now: float | None = None, posix: bool = os.name != "nt", starts: Mapping[int, float] | None = None) -> bool:
-    """印の会話が生きているか。POSIX は印を書いた待ち受けの親（会話の処理）が在るか、Windows は印の更新が FRESH 秒以内か
-    （Windows の os.kill は 0 を渡しても処理を止めるので使わない）。starts（処理の番号 → 起きた時刻。claudex_proc.start_times）を
-    渡せば、その番号の処理が印を書いた時（since）より SLACK 秒より後に起きていれば、番号を使い回した別の処理と見て死んだとする
-    （会話が終わった後に同じ番号の処理が起きると、os.kill だけでは生きて見えた）。since の無い・0 の印（前の版の印と試験）は見ない。"""
+    """印の会話が生きているか。POSIX は印を書いた待ち受けの親（会話の処理）が在るか、Windows は印の更新が FRESH 秒以内か。
+    Windows で親を見ないのは、フックの親が会話の処理でなく、フックと一緒に終わる Git Bash のシェルだから（2027-01-01 に Claude Code 2.1.358 で
+    見た並びは、python → bash → bash → claude.exe）。starts は _runs に渡す。"""
     if posix:
-        owner = mark.get("owner")
-        if not isinstance(owner, int) or owner <= 1 or not procx.alive(owner, posix):
-            return False
-        since = mark.get("since")
-        born = (starts or {}).get(owner)
-        return not (born is not None and isinstance(since, (int, float)) and since > 0 and born > since + SLACK)
+        return _runs(mark.get("owner"), mark.get("since"), starts)
     now = time.time() if now is None else now
     return now - float(mark.get("_mtime") or 0) <= FRESH
 
 
-def watching(inbox: InboxDir, place: GitDir, now: float | None = None, posix: bool = os.name != "nt") -> bool:
+def watching(inbox: InboxDir, place: GitDir) -> bool:
     """その場所の待ち受けの台本そのものが動いているか（alive は印の会話を見る。待ち受けが会話を再開させて終わった後も、会話が生きて
-    いれば alive は真のまま）。POSIX は印を書いた待ち受けの処理（pid）が在るか、Windows は印の更新が FRESH 秒以内か。"""
-    try:
-        mtime = os.stat(mark_path(inbox, place)).st_mtime
-    except OSError:
-        return False
+    いれば alive は真のまま）。印を書いた待ち受けの処理（pid。Windows でも os.getpid() の番号）が在るかで見る。"""
     got = read_mark(inbox, place)
-    if not got:
-        return False
-    if not posix:
-        return alive({**got, "_mtime": mtime}, now, posix)
-    return alive({"owner": got.get("pid"), "since": got.get("since")}, now, posix, chat_proc.start_times())
+    return got is not None and _runs(got.get("pid"), got.get("since"), chat_proc.start_times())
 
 
 def release(inbox: InboxDir, place: GitDir, token: str) -> None:

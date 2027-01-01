@@ -35,6 +35,7 @@ from nodes import deliver, land, provision, tools, tree
 from . import rmtree, scratch
 from .portstubs import unanswered
 from .typed import company, department, given, party, refusal, taken, tool as tool_of
+from .wake_cases import dead_pid
 
 if typing.TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -165,8 +166,7 @@ class Fields(unittest.TestCase):
                    worktree("/w/dept/tree", None), worktree(f"/tmp/{tools.PREFIX}x/other", None)]
         got = tools.leftovers(entries, alive=lambda pid: pid == 10, exists=lambda d: d.endswith(("making", "odd", "old")))
         self.assertEqual(got, [t("dead"), t("oldgone"), t("gone")])
-        self.assertFalse(procx.alive(10 ** 30, posix=True))   # 大きすぎる pid で落ちない
-        self.assertTrue(procx.alive(os.getpid(), posix=False))   # Windows は確かめずに居るとみなす（消さない）
+        self.assertFalse(procx.alive(10 ** 30))   # 大きすぎる pid で落ちない
 
     def test_land_after_is_read(self) -> None:
         text = '[land]\nmode = "none"\n[[land.after]]\nrole = "配布"\ntool = "spread-plugins"\n[[land.after]]\nrole = ""\n'
@@ -510,9 +510,9 @@ class Call(CallStage, FlowWorld):
 
 
 
-# Windows では作った処理が居るかを確かめない（os.kill は 0 を渡しても処理を止める）
-SEES_GONE_OWNERS = unittest.skipIf(os.name == "nt", "Windows の --clean・--call は、鍵の pid の処理が居ない場所を消さない"
-                                                    "（消し方は test_sweep_with_a_gone_owner で見る）")
+def shown(path: str) -> str:
+    """git の並べるパスの字（Windows は / 区切り）。"""
+    return pathlib.Path(os.path.realpath(path)).as_posix() if os.name == "nt" else os.path.realpath(path)
 
 
 class ToolPlace(CallStage, RealFlowWorld):
@@ -549,8 +549,7 @@ class ToolPlace(CallStage, RealFlowWorld):
     def leave(self, owner: str | Literal[False] | None = False) -> str:
         """殺された処理が残したツールの場所を作る（owner は鍵の訳。省けば終わった処理の pid の鍵、None なら鍵を掛けない）。"""
         if owner is False:
-            gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True, encoding="utf-8")
-            owner = f"{tools.OWNER}{gone.stdout.strip()}"
+            owner = f"{tools.OWNER}{dead_pid()}"
         path = os.path.join(scratch(prefix=tools.PREFIX), "tree")
         self.addCleanup(rmtree, os.path.dirname(path))
         gitx.add_detached(self.src, path, given(gitx.rev(self.src, "HEAD")), lock=owner)
@@ -560,7 +559,6 @@ class ToolPlace(CallStage, RealFlowWorld):
         """今、代表の clone に在るツールの一時の場所。"""
         return {os.path.realpath(e["path"]) for e in gitx.listed_worktrees(self.src) if tools.is_place(e["path"])}
 
-    @SEES_GONE_OWNERS
     def test_places_left_by_killed_runs_are_swept_by_the_next_call(self) -> None:
         # 2026-10-17 に my_notes で、消えずに残ったツールの場所と、場所が無いのに鍵だけ残った行が --tree に「（ブランチ無し）」で並んだ
         self.use("true")
@@ -570,9 +568,9 @@ class ToolPlace(CallStage, RealFlowWorld):
         shutil.rmtree(os.path.dirname(moved))
         live = self.leave(f"{tools.OWNER}{os.getpid()}")
         _, out = self.main(self.src, "--clean")
-        self.assertIn(f"ツールの一時の場所 {os.path.realpath(live)}  残す（ツールが走っている）", out)
-        self.assertIn(f"ツールの一時の場所 {os.path.realpath(old)}  残す（鍵が無い。ツールが走っているかもしれないので消さない。走っていなければ "
-                      f"git -C {self.src} worktree remove -f -f {os.path.realpath(old)} で消す）", out)
+        self.assertIn(f"ツールの一時の場所 {shown(live)}  残す（ツールが走っている）", out)
+        self.assertIn(f"ツールの一時の場所 {shown(old)}  残す（鍵が無い。ツールが走っているかもしれないので消さない。走っていなければ "
+                      f"git -C {self.src} worktree remove -f -f {shown(old)} で消す）", out)
         self.assertEqual(out.count("消せる（作った処理がもう居ない）"), 2, out)
         self.assertNotIn("（ブランチ無し）", out)
         self.assertEqual(len(self.left()), 4)   # 並べるだけでは消さない
@@ -581,7 +579,6 @@ class ToolPlace(CallStage, RealFlowWorld):
         self.assertFalse(os.path.exists(os.path.dirname(dead)))
         self.assertEqual(git("-C", self.src, "for-each-ref", tools.KEPT_REF), "")   # 先頭がブランチに在れば ref を足さない
 
-    @SEES_GONE_OWNERS
     def test_a_place_left_by_a_killed_run_is_named_by_tree_and_removed_by_clean(self) -> None:
         self.use("true")
         self.leave()
@@ -595,7 +592,6 @@ class ToolPlace(CallStage, RealFlowWorld):
         self.assertEqual(git("-C", self.src, "rev-parse", f"{sha}^"), parent)
         self.assertEqual(git("-C", self.src, "show", f"{sha}:half.txt"), "書きかけ")
 
-    @SEES_GONE_OWNERS
     def test_a_commit_only_in_a_left_place_is_kept_and_a_dirty_place_is_saved_then_removed(self) -> None:
         # 2026-10-17 に my_notes に残ったツールの場所には、push できないまま殺された写しのツールの commit が載っていた。2026-11-11 には、
         # 書きかけの写しを残した場所が消されずにたまり、/tmp を埋めた（タスク e90405）
@@ -692,7 +688,7 @@ class ToolPlace(CallStage, RealFlowWorld):
         self.assertIn("結果の行を受信箱のログに書けなかった（disk full）", out)
 
     def test_sweep_with_a_gone_owner_keeps_a_lone_commit_and_saves_a_dirty_place(self) -> None:
-        # 居るかの見方を渡して、消し方そのものを OS に依らずに見る（Windows の既定の見方は「居る」で消さない）
+        # 居るかの見方を渡して、消し方そのものを見る
         made = self.leave()
         git("-C", made, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "来歴")
         sha = gitx.rev(made, "HEAD")
@@ -733,8 +729,7 @@ class ToolPlace(CallStage, RealFlowWorld):
         held = self.leave("持ち主が調べている")
         rc, out = self.main(self.src, "--clean", "--apply")
         self.assertIn(f"、先に git -C {self.src} update-ref {tools.KEPT_REF}{sha} {sha} で先頭の commit を残してから git -C", out)
-        shown = pathlib.Path(os.path.realpath(held)).as_posix() if os.name == "nt" else os.path.realpath(held)   # git の並べる字（Windows は / 区切り）
-        self.assertIn(f"ツールの一時の場所 {shown}  残す（鍵の訳が「持ち主が調べている」。ツールが走っているかもしれないので", out)
+        self.assertIn(f"ツールの一時の場所 {shown(held)}  残す（鍵の訳が「持ち主が調べている」。ツールが走っているかもしれないので", out)
         self.assertTrue(os.path.exists(made) and os.path.exists(held))
 
 if __name__ == "__main__":

@@ -54,7 +54,6 @@ class WakeFlowNudge(FlowBase):
         self.assertIn(rec["id"], out)
         self.assertIn(rec["detail"], out)   # ログに残した訳と同じ物を出す
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話と待ち受けを同じ印の更新の新しさで見るので、会話だけ生きている形を作れない")
     def test_ask_to_a_stopped_department_without_a_running_waiter_says_so(self) -> None:
         self.listen("調べ", self.dept_place())
         mark = given(wakemark.read_mark(self.inbox, self.dept_place()))
@@ -124,7 +123,6 @@ class WakeFlowNudge(FlowBase):
         self.assertIn("--nudge 調べ", out)   # 字を送るか消してから打ち直すコマンド
         self.assertEqual([r["status"] for r in self.logged("nudged")], ["failed"])
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話と待ち受けを同じ印の更新の新しさで見るので、会話だけ生きている形を作れない")
     def test_nudge_restarts_over_a_clear_the_gone_watcher_left_unsent_but_not_over_other_text(self) -> None:
         # 渡す待ち受けが居ないまま、待ち受けが打った /clear が入力フィールドに残った（送り直す者が居ない）: attach の画面を閉じると
         # 消えるので、そのまま起動し直す。前の会話で打った物（人の字かもしれない）が残るときは起動し直さない
@@ -230,7 +228,6 @@ class WakeFlowNudge(FlowBase):
         nudged = [r for r in deliver.records(self.inbox) if r.get("kind") == "nudged"]
         self.assertEqual([(r["id"], r["status"]) for r in nudged], [("a0", "noticed")])
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話と待ち受けを同じ印の更新の新しさで見るので、会話だけ生きている形を作れない")
     def test_nudge_restarts_an_idle_department_that_holds_an_ask_without_a_waiter(self) -> None:
         # 待ち受けが居なければ、促しの 1 行をログに置いてから、窓に字を打たずに裏の会話を起動し直す（戻った会話の始まりの待ち受けが渡す）
         self.listen("調べ", self.dept_place())

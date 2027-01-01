@@ -109,7 +109,7 @@ for _s in (sys.stdout, sys.stderr):
         _s.reconfigure(encoding="utf-8")
 
 
-def plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent: Callable[[], int] = os.getppid, same: Callable[[str | None], bool] = chat_proc.in_process) -> WakePlan | None:
+def plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent: Callable[[], int] = chat_proc.hook_parent, same: Callable[[str | None], bool] = chat_proc.in_process) -> WakePlan | None:
     """待つなら {cwd, root, inbox, place, names, session, owner, adopt, company, job, bare, since}、待たないなら None。adopt は属性の会話の id を書き直すか。
     since は --handover で継いだ宛先の {宛先: ログの位置}（その位置より後の行だけを自分宛てと見る。wake.watch）。
     company は会社の名前（--retire に宛てる）。job は会話の裏の処理の短い id（環境変数 CLAUDE_JOB_DIR の名前。裏の会話でなければ None）。

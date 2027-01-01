@@ -11,8 +11,9 @@ macOS 付属の Python 3.9 でも読める文法で書く（herdr のタブバ�
 - py311: 読むだけで、Python が 3.11 より古ければ ImportError（フックの入口が頭で読む）
 - procx: ほかの処理が居るかと、コマンドの並びの字
 - timex: UNIX 時刻と字の間の書き換え
+- winproc: Windows の処理の一覧・親・起きた時刻（ps の代わり）
 """
 
 from __future__ import annotations
 
-__all__ = ["cmdrun", "filex", "outcome", "procx", "py311", "timex"]
+__all__ = ["cmdrun", "filex", "outcome", "procx", "py311", "timex", "winproc"]

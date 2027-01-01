@@ -49,7 +49,7 @@ exact = true
 root_module = "allow"
 
 # 段 0
-# 使い回せる部品の置き場（ライブラリの元。フォルダごと 1 つ。中は filex・cmdrun・outcome・procx・timex・py311）。標準ライブラリだけを読む（depends_on は空のまま。
+# 使い回せる部品の置き場（ライブラリの元。フォルダごと 1 つ。中は filex・cmdrun・outcome・procx・timex・py311・winproc）。標準ライブラリだけを読む（depends_on は空のまま。
 # libs/ へそのまま切り出せる形に保つ。docs/standards/shared-libraries.md の決まり 3）
 [[modules]]
 path = "kit"
@@ -171,7 +171,7 @@ depends_on = ["claudex_hook", "claudex_screen", "claudex_talk", "kit", "vendor.c
 
 [[modules]]
 path = "claudex_proc"
-depends_on = ["kit"]
+depends_on = ["claudex_hook", "kit"]
 
 [[modules]]
 path = "claudex_trust"
@@ -342,7 +342,7 @@ depends_on = ["kit", "ports", "wakenames", "wakestate"]
 
 [[modules]]
 path = "nodes.wake"
-depends_on = ["deptattrs", "kit", "taskcore", "wakemark", "wakenames", "wakestate"]
+depends_on = ["deptattrs", "kit", "ports", "taskcore", "wakemark", "wakenames", "wakestate"]
 
 [[modules]]
 path = "rentx"

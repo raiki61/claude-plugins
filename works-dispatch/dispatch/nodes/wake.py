@@ -38,6 +38,7 @@ import deptattrs
 import wakemark
 import wakenames
 import wakestate
+from ports import chat_proc
 from taskcore import logs
 
 if typing.TYPE_CHECKING:
@@ -67,7 +68,7 @@ def pending(attrs: deptattrs.Attrs) -> AskId | None:
     return held if held and attrs.delivered != held else None
 
 
-def stalled(spot: wakequeue.Spot, attrs: deptattrs.Attrs, now: float | None = None, posix: bool = os.name != "nt", gone: bool = False) -> bool:
+def stalled(spot: wakequeue.Spot, attrs: deptattrs.Attrs, gone: bool = False) -> bool:
     """順番待ちが渡されずに止まっているか: 順番待ちが在り、部署は今のタスクを結果報告済み（かタスクが無い）なのに、渡す待ち受けが動いて
     いない。待ち受けはターンの終わりに張られるので、会話がターンを終えて止まったまま待ち受けが居なければ、次のターンが来るまで誰も渡さない
     （2026-10-17 に my_notes のノートの手入れで約 70 分止まった）。gone（属性の会話がもう居ない。tree.talk_gone）なら、今のタスクを
@@ -75,10 +76,10 @@ def stalled(spot: wakequeue.Spot, attrs: deptattrs.Attrs, now: float | None = No
     held = attrs.ask
     if held and attrs.delivered != held and not gone:
         return False   # 今のタスクのターンの終わりに待ち受けが張られる
-    return bool(spot.queued()) and not wakemark.watching(spot.inbox, spot.place, now, posix)
+    return bool(spot.queued()) and not wakemark.watching(spot.inbox, spot.place)
 
 
-def wait_blocks(spot: wakequeue.Spot, attrs: deptattrs.Attrs, now: float | None = None, posix: bool = os.name != "nt") -> tuple[str, str] | None:
+def wait_blocks(spot: wakequeue.Spot, attrs: deptattrs.Attrs) -> tuple[str, str] | None:
     """部署が回答待ち（--wait。属性 company.waiting が今のタスク）のタスクを結果報告せずに持ち、順番待ちが在り、それを保留にして渡す待ち受け
     （印に PARKS の在る今の版の待ち受け。wake_handoff.park_waiting）が動いていなければ、その (タスク番号, 訳)。ほかは None。
     今の版の待ち受けが動いていれば、順番待ちの知らせを見て保留にして渡すので、止まっていない（--ask が積んだ直後に --nudge と同じ
@@ -86,7 +87,7 @@ def wait_blocks(spot: wakequeue.Spot, attrs: deptattrs.Attrs, now: float | None 
     ask = pending(attrs)
     if not ask or attrs.waiting != ask or not spot.queued():
         return None
-    if wakemark.watching(spot.inbox, spot.place, now, posix) and (wakemark.read_mark(spot.inbox, spot.place) or {}).get(wakemark.PARKS):
+    if wakemark.watching(spot.inbox, spot.place) and (wakemark.read_mark(spot.inbox, spot.place) or {}).get(wakemark.PARKS):
         return None
     return ask, attrs.waiting_why or "回答待ち"
 
@@ -227,7 +228,7 @@ class Clock:
 
     now: Callable[[], float] = time.time
     pause: Callable[[float], object] = time.sleep
-    parent: Callable[[], int] = os.getppid
+    parent: Callable[[], int] = chat_proc.hook_parent
 
 
 @dataclasses.dataclass(frozen=True)

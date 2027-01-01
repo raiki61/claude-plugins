@@ -31,11 +31,7 @@ if typing.TYPE_CHECKING:
     from waketypes import VacantState, WakeOut, WakePlan
 
 
-# 会話の処理が動いているかを見る口。Windows では無い（chat_proc.running がいつも偽を返す）
-RUNNING = chat_proc.running if os.name != "nt" else None
-
-
-def vacant_plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent: Callable[[], int] = os.getppid, running: Callable[[str | None], bool] | None = RUNNING) -> WakePlan | None:
+def vacant_plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of: deptattrs.Reader = placeattrs.read, parent: Callable[[], int] = chat_proc.hook_parent, running: Callable[[str | None], bool] = chat_proc.running) -> WakePlan | None:
     """席の空いた本社（代表の clone の窓口の席）で、席に付いていない会話の待ち受けの plan か None。plan が None を返した会話にだけ聞く。
     席が空いたと見るのは、--desk が書いた会話の処理（company.pid）がもう Claude Code として動いておらず、席の待ち受けの印の会話も
     生きていないとき。--nudge・--ask が外から見る unstick.seat_state（会話の一覧の talk_gone と窓の会話の id で比べる）と分けているのは、
@@ -44,11 +40,7 @@ def vacant_plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of:
     （--desk も番号の無い席は動いていると見ずに取らせるので、ここで空いたと見ると、動いている窓口の席を別の会話に取らせうる）。
     この待ち受けはタスクも知らせも渡さず、窓口宛ての物が届いたら、席が空いていることと --desk で席に付く手を会話に知らせる
     （watch_vacant）。窓口の会話を持ち主が /exit などで終え、同じ窓で別の会話を起動したまま --desk を打たないと、窓口の待ち受けが
-    張られず、窓口宛てのタスクが順番待ちに積まれたまま誰にも知らされなかった（2026-11-28、example-app の本社。タスク番号 cbc737）。
-    Windows では張らない（running が None。返しも None）。会話の処理が動いているかを見る口（chat_proc.running）が Windows ではいつも偽を返し、席の待ち受けの印の
-    生死（wakemark.alive）も印の更新の時刻でしか見ないので、動いている窓口の席を空いたと見てしまう（wakemark.vacant_watcher も Windows では None）。"""
-    if running is None:
-        return None
+    張られず、窓口宛てのタスクが順番待ちに積まれたまま誰にも知らされなかった（2026-11-28、example-app の本社。タスク番号 cbc737）。"""
     cwd = payload.get("cwd") or os.getcwd()
     sid = payload.get("session_id")
     attrs = attrs_of(cwd)

@@ -39,7 +39,7 @@ from nodes import deliver, keys, provision, role, tree, wake
 from ports import chat
 from .portstubs import swap
 from . import scratch
-from .wake_cases import write_line, dept_line, stuck_of, dead_pid, posix_kill, ME, Window, HookBase
+from .wake_cases import write_line, dept_line, stuck_of, dead_pid, ME, Window, HookBase
 from .typed import department, dept_pane, given, noted, scratch_inbox, scratch_place
 
 if typing.TYPE_CHECKING:
@@ -205,10 +205,6 @@ class Watch(unittest.TestCase):
         self.assertIsNone(wakemark.read_mark(self.inbox, self.place))
 
     def test_listening_needs_the_name_and_a_living_conversation(self) -> None:
-        with posix_kill():
-            self.check_listening()
-
-    def check_listening(self) -> None:
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), os.getpid()), "t", 0)
         self.assertTrue(wakestate.has_history(self.inbox, self.place))   # 張ったら跡が残る
         self.assertEqual(given(wakemark.listening(self.inbox, "co/前の名前", posix=True))["token"], "t")
@@ -228,12 +224,11 @@ class Watch(unittest.TestCase):
 
     def test_looking_for_a_listener_leaves_the_notes_beside_the_marks(self) -> None:
         # keepalive・compact・待ちの控えは印と同じ置き場に在る。前は印と読み、持ち主の無い印として消していた（keepalive の本数の上限が効かない）
-        with posix_kill():
-            wakestate.warm_note(self.inbox, self.place, SessionId("s1"), ["t1"], wakestate.WarmNote(3, stopped=True))
-            wakestate.compact_note(self.inbox, self.place, SessionId("s1"), wakestate.CompactNote(deferred=2))
-            notes = [wakestate.warm_path(self.inbox, self.place), wakestate.compact_path(self.inbox, self.place)]
-            self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", posix=True))
-            self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", time.time(), posix=False), "Windows でも控えを待ち受けと読まない")
+        wakestate.warm_note(self.inbox, self.place, SessionId("s1"), ["t1"], wakestate.WarmNote(3, stopped=True))
+        wakestate.compact_note(self.inbox, self.place, SessionId("s1"), wakestate.CompactNote(deferred=2))
+        notes = [wakestate.warm_path(self.inbox, self.place), wakestate.compact_path(self.inbox, self.place)]
+        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", posix=True))
+        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", time.time(), posix=False), "Windows でも控えを待ち受けと読まない")
         self.assertTrue(all(os.path.exists(p) for p in notes))
         self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["t1"]).sent, 3)
 
@@ -275,9 +270,8 @@ class Watch(unittest.TestCase):
         with open(wakemark.mark_path(self.inbox, self.place), "w", encoding="utf-8") as f:
             json.dump({"names": self.names, "session": "s1", "owner": os.getpid(), "pid": pid, "token": "t", "since": 0}, f)
 
-    def stalled(self, attrs: Mapping[str, str], now: float | None = None, posix: bool = True, gone: bool = False) -> bool:
-        with posix_kill():
-            return wake.stalled(wakequeue.Spot(self.inbox, self.place), Attrs.of(attrs), now, posix=posix, gone=gone)
+    def stalled(self, attrs: Mapping[str, str], gone: bool = False) -> bool:
+        return wake.stalled(wakequeue.Spot(self.inbox, self.place), Attrs.of(attrs), gone=gone)
 
     DONE = {"ask": "a0", "delivered": "a0"}   # 前のタスクを結果報告し終えた部署の属性
 
@@ -288,16 +282,15 @@ class Watch(unittest.TestCase):
         wakequeue.enqueue(self.inbox, self.place, {"id": AskId("a1"), "line": "a1"})
         self.assertTrue(self.stalled(self.DONE))
         self.assertTrue(self.stalled({}))   # タスクを受けたことの無い部署
-        with posix_kill():
-            self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ", posix=True))   # 送る側は居ると見る
+        self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ", posix=True))   # 送る側は居ると見る
         self.assertFalse(self.stalled({"ask": "a0"}))   # ターンの終わりに張られる
         # 受けたままのタスクを持つ会話がもう居なければ、張る者が居ない（2026-10-31 の example-app の本社）
         self.assertTrue(self.stalled({"ask": "a0"}, gone=True))
         self.watched_by(os.getpid())
         self.assertFalse(self.stalled(self.DONE))   # 待ち受けが動いている
-        now = time.time()   # Windows は印の更新で見る
-        self.assertFalse(self.stalled(self.DONE, now, posix=False))
-        self.assertTrue(self.stalled(self.DONE, now + wakemark.FRESH + 1, posix=False))
+        old = time.time() - wakemark.FRESH - 60   # 印の更新が古くても、待ち受けの処理が居れば動いている（機械が眠っていた・重い）
+        os.utime(wakemark.mark_path(self.inbox, self.place), (old, old))
+        self.assertFalse(self.stalled(self.DONE))
         os.unlink(wakemark.mark_path(self.inbox, self.place))
         self.assertTrue(self.stalled(self.DONE))
 
@@ -371,8 +364,7 @@ class Watch(unittest.TestCase):
         self.assertIn("本社で会話を起動して --desk で席に付くまで渡らない", given(unstick.vacant_desk(office, None, wakequeue.Spot(self.inbox, self.place))))
         self.assertIn("窓 w1:p1 の会話を特定できない", given(unstick.vacant_desk({**office, "panes": [dept_pane("w1:p1")]}, PaneId("w1:p1"))))
         wakestate.write_vacant(self.inbox, self.place, {"token": "t", "session": SessionId("s2"), "pid": os.getpid(), "since": time.time()})
-        # 席が空いたときの待ち受けの処理を見るのは POSIX だけ（Windows は処理を見る口が無く、wakemark.vacant_watcher がいつも None）
-        self.assertIn("席が空いたときの待ち受けがその会話を再開させ" if os.name != "nt" else "待ち受けもまだ居ない",
+        self.assertIn("席が空いたときの待ち受けがその会話を再開させ",
                       given(unstick.vacant_desk(office, PaneId("w1:p1"), wakequeue.Spot(self.inbox, self.place))))
         wakestate.write_vacant(self.inbox, self.place, {"token": "paused", "session": SessionId("s2"), "pid": os.getpid(), "since": time.time()})
         self.assertIn("待ち受けもまだ居ない", given(unstick.vacant_desk(office, PaneId("w1:p1"), wakequeue.Spot(self.inbox, self.place))))   # 人の文で止めた
@@ -641,7 +633,7 @@ class HookPlan(HookBase):
         provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": str(dead_pid())}, self.g)
         place = self.g.admin_dir(self.src)
 
-        def vacant(sid: str = "s9", running: Callable[[str | None], bool] | None = lambda pid: False, cwd: str | None = None,
+        def vacant(sid: str = "s9", running: Callable[[str | None], bool] = lambda pid: False, cwd: str | None = None,
                    attrs_of: deptattrs.Reader | None = None) -> WakePlan | None:
             kw = {"attrs_of": attrs_of} if attrs_of else {}
             return wake_vacant.vacant_plan({"cwd": cwd or self.src, "session_id": SessionId(sid)}, env=self.env, parent=lambda: 8,
@@ -666,7 +658,6 @@ class HookPlan(HookBase):
         got = vacant()
         return place, given(got), self.vacant_watch(given(got))
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話の処理が動いているかを見る口が無く、席の空いた本社の待ち受けを張らない（vacant_plan が None）")
     def test_a_vacant_desk_seat_wakes_the_unseated_talk_once_per_id_without_handing(self) -> None:
         # 窓口の会話が終わり、同じ窓で起動した席の無い会話には、窓口宛ての物が届いたら席が空いていると知らせて会話を再開させる。
         # 渡さず、窓にも打たない（タスク番号 cbc737。2026-11-28 の example-app の本社）
@@ -686,12 +677,10 @@ class HookPlan(HookBase):
         self.assertEqual((given(got)["names"], given(got)["desk"], given(got)["seat"], given(got)["session"], given(got)["owner"]), (["co/窓口"], "窓口", "s1", "s9", 8))
         self.assertEqual(os.path.realpath(given(got)["place"]), os.path.realpath(place))
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話の処理が動いているかを見る口が無く、席の空いた本社の待ち受けを張らない（vacant_plan が None）")
     def test_a_vacant_desk_seat_wakes_the_unseated_talk_once_per_id_without_handing_a_window_not_in_front(self) -> None:
         place, got, watch = self.vacant_ready()
         self.assertEqual(watch(window=Window(self.src, front=[{"pid": ME + 1, "argv": ["claude"]}]))[0], 0)   # 窓の前に居ない会話
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話の処理が動いているかを見る口が無く、席の空いた本社の待ち受けを張らない（vacant_plan が None）")
     def test_a_vacant_desk_seat_wakes_the_unseated_talk_once_per_id_without_handing_a_notice_wakes_once_per_id(self) -> None:
         place, got, watch = self.vacant_ready()
         wakequeue.enqueue(self.inbox, place, {"id": AskId("a1")})
@@ -718,7 +707,6 @@ class HookPlan(HookBase):
         self.assertIn("New ones arrived: n1 (", said)
         self.assertEqual(wakestate.read_vacant(self.inbox, place)["told"], ["a1", "n1"])
 
-    @unittest.skipIf(os.name == "nt", "Windows は会話の処理が動いているかを見る口が無く、席の空いた本社の待ち受けを張らない（vacant_plan が None）")
     def test_a_vacant_desk_seat_wakes_the_unseated_talk_once_per_id_without_handing_it_stops_on_a_prompt_or_a_seated_talk(self) -> None:
         place, got, watch = self.vacant_ready()
         wakequeue.enqueue(self.inbox, place, {"id": AskId("a1")})
@@ -732,16 +720,6 @@ class HookPlan(HookBase):
         def tick(seconds: float) -> None:
             clock[0] += wake.BEAT
         self.assertEqual(watch(pause=tick, now=lambda: clock[0], attrs_of=lambda cwd: Attrs.of({"session": "s9"}))[0], 0)
-
-    def test_a_vacant_desk_seat_is_not_watched_on_windows(self) -> None:
-        # Windows では席の会話の処理が動いているかを見られない（chat_proc.running がいつも偽）ので、席が空いたと見ずに張らない
-        provision.mark(self.src, self.src, {"role": "窓口", "name": "窓口", "session": "s1", "pid": "7"}, self.g)
-        os.makedirs(self.inbox, exist_ok=True)
-        def vacant(posix: bool) -> WakePlan | None:
-            return wake_vacant.vacant_plan({"cwd": self.src, "session_id": SessionId("s9")}, env=self.env, parent=lambda: 8,
-                                           running=(lambda pid: False) if posix else None)
-        self.assertIsNotNone(vacant(True))   # 同じ形でも POSIX では席が空いたと見る
-        self.assertIsNone(vacant(False))
 
     def test_a_fresh_department_is_not_cleared_while_an_ask_it_made_has_no_answer(self) -> None:
         # 受けたタスクも、そこから出した子のタスクも全部閉じたターンの終わりに空にする（持ち主の承認 dc0aa2。標準 6c364c が子の結果報告を待つ間）

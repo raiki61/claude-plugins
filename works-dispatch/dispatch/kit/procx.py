@@ -14,11 +14,12 @@ if typing.TYPE_CHECKING:
 __all__ = ["alive", "command_text"]
 
 
-def alive(pid: int, posix: bool = os.name != "nt") -> bool:
-    """番号 pid の処理が居るか。Windows では確かめない（os.kill は 0 を渡しても処理を止める）ので、居るとみなす。pid が処理の番号で
+def alive(pid: int) -> bool:
+    """番号 pid の処理が居るか。Windows の os.kill は 0 を渡しても処理を止めるので、そこでは winproc で見る。pid が処理の番号で
     ない（数でない・大きすぎる）なら居ない。"""
-    if not posix:
-        return True
+    if os.name == "nt":
+        from kit import winproc   # Windows でだけ読む
+        return isinstance(pid, int) and winproc.alive(pid)
     try:
         os.kill(pid, 0)
     except PermissionError:

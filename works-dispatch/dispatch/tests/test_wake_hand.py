@@ -467,11 +467,11 @@ class HookHand(HookBase):
         attrs = self.g.worktree_attrs(self.place)
         self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs)), ("a0", "回答待ち"))
         wakemark.claim(wakemark.Seat(self.inbox, place, ["co/調べ"], SessionId("s1"), os.getpid()), "t1", time.time())
-        self.assertIsNone(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs), posix=True))
+        self.assertIsNone(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs)))
         mark = given(wakemark.read_mark(self.inbox, place))
         del mark[wakemark.PARKS]
         pathlib.Path(wakemark.mark_path(self.inbox, place)).write_text(json.dumps(mark), encoding="utf-8")
-        self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs), posix=True), ("a0", "回答待ち"))
+        self.assertEqual(wake.wait_blocks(wakequeue.Spot(self.inbox, place), Attrs.of(attrs)), ("a0", "回答待ち"))
 
     def test_a_persistent_department_follows_the_main_branch_before_the_next_ask_and_restarts_for_its_agents(self) -> None:
         # always の部署の作業場はタスクのたびに作り直さないので、渡す前にメインブランチの先頭へ進める。役の定義が替われば、

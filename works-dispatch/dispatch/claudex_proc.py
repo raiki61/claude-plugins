@@ -1,10 +1,11 @@
-"""会話の処理（Claude Code のプロセス）を ps で読む。止めた会話が残した裏の Bash を止めるのもここ（stop_shells。書く口はこれだけ）。この処理の親をたどる・番号の処理が今動いているか・一時停止か・起きた時刻・
+"""会話の処理（Claude Code のプロセス）を ps で読む（ps の無い Windows では kit/winproc.py で読む）。止めた会話が残した裏の Bash を止めるのもここ（stop_shells。書く口はこれだけ）。この処理の親をたどる・番号の処理が今動いているか・一時停止か・起きた時刻・
 裏で走る Bash の数。会話の一覧や会話の記録は claudex.py と claudex_talk.py。
 """
 
 from __future__ import annotations
 
 import dataclasses
+import functools
 import os
 import re
 import signal
@@ -29,6 +30,31 @@ SNAPSHOT = "/shell-snapshots/snapshot-"
 def _is_claude(command: str) -> bool:
     head = (command.split() or [""])[0]
     return os.path.basename(head) == "claude" or "/claude/versions/" in head
+
+
+# Windows の実行ファイルの名前が Claude Code の物か。入れた claude.exe か、版ごとの置き場（~/.local/share/claude/versions/）の、版を名前にした物
+_CLAUDE_EXE = re.compile(r"claude\.exe|\d+\.\d+\.\d+(\.exe)?", re.I)
+
+
+def _by_winproc(runner: Runner) -> bool:
+    """処理を winproc で読む所か（Windows で、ps の起動を差し替えられていない）。"""
+    return os.name == "nt" and runner is _default_runner
+
+
+def _winproc_chain(pid: int | None) -> tuple[list[int], int | None]:
+    """Windows で、この処理（pid を渡せばその処理）から親をたどった番号の並びと、その中で最初の Claude Code の番号（無ければ None）。
+    Git Bash は、Git Bash の処理から起動した処理の親を、起動してすぐ終わる処理にするので、Bash のツールで打ったコマンドの親の鎖は会話の処理まで
+    届かない。そのときは Claude Code が子に渡す会話の処理の番号（PID_ENV）から続ける。"""
+    from claudex_hook import PID_ENV
+    from kit import winproc
+    procs = winproc.table()
+    chain = winproc.ancestors(os.getpid() if pid is None else pid, procs)
+    found = next((x for x in chain if _CLAUDE_EXE.fullmatch(procs[x].name)), None)
+    told = os.environ.get(PID_ENV, "")
+    if found is None and pid is None and told.isdigit() and int(told) in procs and _CLAUDE_EXE.fullmatch(procs[int(told)].name):
+        found = int(told)
+        chain += winproc.ancestors(found, procs)
+    return chain, found
 
 
 def background_shells(me: int | None = None, runner: Runner = _default_runner) -> int | None:
@@ -148,6 +174,8 @@ def stop_shells(mark: str, hands: Hands = Hands(), me: int | None = None, posix:
 
 def ancestors(runner: Runner = _default_runner, pid: int | None = None) -> list[int]:
     """この処理（pid を渡せばその処理）から親をたどった pid の並び（自分を含む）。ps が通らなければ空。"""
+    if _by_winproc(runner):
+        return _winproc_chain(pid)[0]
     try:
         p = runner(["ps", "-A", "-o", "pid=,ppid="])
     except OSError:
@@ -166,10 +194,14 @@ def ancestors(runner: Runner = _default_runner, pid: int | None = None) -> list[
 
 
 def running(pid: int | str | None, runner: Runner = _default_runner) -> bool:
-    """その番号の処理が今動いている Claude Code か（ps -p でコマンドを読む。番号が使い回されたほかの処理は数えない）。ps が通らない所
-    （Windows）では分からないので False。"""
+    """その番号の処理が今動いている Claude Code か（ps -p でコマンドを、Windows では実行ファイルの名前を読む。番号が使い回されたほかの
+    処理は数えない）。ps が通らなければ分からないので False。"""
     if not str(pid or "").isdigit():
         return False
+    if _by_winproc(runner):
+        from kit import winproc
+        got = winproc.table().get(int(str(pid)))
+        return got is not None and _CLAUDE_EXE.fullmatch(got.name) is not None
     try:
         p = runner(["ps", "-p", str(pid), "-o", "command="])
     except OSError:
@@ -206,9 +238,11 @@ def elapsed(text: str) -> int | None:
 
 
 def start_times(runner: Runner = _default_runner, now: float | None = None) -> dict[int, float]:
-    """動いている処理の {番号: 起きた時刻〔秒〕}（ps の etime から。host と同じ読み方）。ps の無い Windows や、ps が通らなければ空。"""
-    if os.name == "nt":
-        return {}
+    """動いている処理の {番号: 起きた時刻〔秒〕}（ps の etime から。host と同じ読み方）。ps が通らなければ空。Windows では、権限が
+    無くて読めない処理（システムの物など）は入らない。"""
+    if _by_winproc(runner):
+        from kit import winproc
+        return {x: born for x in winproc.table() if (born := winproc.started(x)) is not None}
     try:
         p = runner(["ps", "-A", "-o", "pid=,etime="])
     except OSError:
@@ -247,10 +281,11 @@ def _claude_above(procs: Mapping[int, tuple[int, str, str]], pid: int) -> int | 
 
 def host(runner: Runner = _default_runner, me: int | None = None, now: float | None = None) -> tuple[int | None, float | None]:
     """このフックを起動した Claude Code の会話の (処理の番号, 起きた時刻〔秒〕)。分からなければ (None, None)。
-    起きた時刻は ps の etime（起きてからの時間）から出す（ps の lstart は言語の設定で字が替わるので読まない）。ps の無い Windows では
-    (None, None)。"""
-    if os.name == "nt":
-        return None, None
+    起きた時刻は ps の etime（起きてからの時間）から出す（ps の lstart は言語の設定で字が替わるので読まない）。"""
+    if _by_winproc(runner):
+        from kit import winproc
+        above = _winproc_chain(me)[1]
+        return above, (None if above is None else winproc.started(above))
     try:
         p = runner(["ps", "-A", "-o", "pid=,ppid=,etime=,command="])
     except OSError:
@@ -266,7 +301,26 @@ def host(runner: Runner = _default_runner, me: int | None = None, now: float | N
     return found, (None if secs is None else now - secs)
 
 
+@functools.cache
+def _host_at_first() -> tuple[int | None, float | None]:
+    """初めに呼ばれた時の host。会話の処理が終わった後は親をたどれないので、居る間に覚える。"""
+    return host()
+
+
+def hook_parent() -> int:
+    """このフックの親の処理の番号。会話の処理（Claude Code）が終われば、初めに返した番号と違う値になる（待ち受けが、渡す先の会話が居なくなったと
+    見分ける）。POSIX は、親が終われば OS が親を替えるので os.getppid() のまま。Windows の os.getppid() は親が終わっても替わらず、フックと
+    会話の処理の間に挟まる Git Bash のシェルは会話の処理が終わっても残るので、会話の処理がもう居なければ 0 を返す。会話の処理を初めから
+    見つけられなければ、os.getppid() のまま。"""
+    parent = os.getppid()
+    if os.name != "nt":
+        return parent
+    from kit import procx, winproc
+    talk, born = _host_at_first()
+    return parent if talk is None or (procx.alive(talk) and winproc.started(talk) == born) else 0
+
+
 def in_process(pid: int | str | None, chain: Callable[[], Iterable[int]] = ancestors, parent: Callable[[], int] = os.getppid) -> bool:
     """pid（字でもよい）が、この処理の親をたどった中に在るか。--desk が書いた会話の処理の番号を、フックが同じ会話の処理か見分けるのに
-    使う（フックは会話の処理〔Claude Code〕の子で走る）。ps が通らない所（Windows）では親の 1 つだけを見る。"""
+    使う（フックは会話の処理〔Claude Code〕の子で走る）。ps が通らない所では親の 1 つだけを見る。"""
     return bool(pid) and str(pid) in {str(p) for p in [parent(), *chain()]}

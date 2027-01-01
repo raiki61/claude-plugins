@@ -22,7 +22,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 外への口  ports（束ね役）  herdr（+ _call _argv）  claudex（+ _talk _proc _trust _price _hook _screen）  gitx（+ gitcore gitattrs gitland）  ghx  tierx  rentx  vscode
    │
    ▼
-下回り  kit/（使い回せる部品。cmdrun  filex  outcome  procx  py311  timex）  jsonio  config  known_keys  installed
+下回り  kit/（使い回せる部品。cmdrun  filex  outcome  procx  py311  timex  winproc）  jsonio  config  known_keys  installed
 
 タスク管理の芯  taskcore/（芯の外を何も読まない。流れとノードが読む）
 写し  vendor/（ほかの場所の正本の写し。claude_auth・multi_account_lib・login_shell のライブラリが tach の対象。写して配るツール whose-turn/ は外す）
@@ -247,7 +247,7 @@ import の向きは上から下だけで、import の向きを検査するツー
 - `claudex_hook.py` — フックの入出力の JSON の形（イベントの名前・入力の読み方・文を足す答えと、ツールを止める答え）。
 - `claudex_screen.py` — 会話の画面の、入力フィールドの描かれ方と、そこに打たれた字の読み方。
 - `claudex_talk.py` — アカウントの設定のフォルダの決め方と、その中の会話の記録（transcript）の読み方（最後の答え・裏で動く処理の数）。読むだけで、何も書かない。`ports.chat_talk`。
-- `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
+- `claudex_proc.py` — 会話の処理（Claude Code のプロセス）を `ps` で読む（親をたどる・動いているか・一時停止か・起きた時刻・裏の Bash の数）。Windows では `kit/winproc.py` で読み、一時停止かと裏の Bash の数は読まない。止めた会話が残した裏の Bash を止める口（`stop_shells`）もここ。`ports.chat_proc`。
 - `claudex_trust.py` — フォルダの信頼の印（`.claude.json` の `projects`）を読む・付ける。元の clone の信頼を作業場へ引き継ぐ。`ports.chat_trust`。
 - `claudex_price.py` — モデルごとの、キャッシュの書き込みと読みの値段の倍率の表。借りるか買うかの部品が答えないときに、keepalive を続けて送る本数の上限を決めるのに使う。`ports.chat_price`。
 - `gitx.py` — git への口（`Ports.git`）。ブランチ・commit・worktree を読む関数と、取り込み前の取り直し・ブランチを消すなどの書く関数を持ち、次の 3 本の名前を出し直す。
@@ -268,6 +268,7 @@ import の向きは上から下だけで、import の向きを検査するツー
   - `kit/procx.py` — ほかの処理が居るか（`alive`）と、コマンドの並びをシェルに打てる字にする `command_text`。外のコマンドは起動しない（起動は `cmdrun`）。
   - `kit/py311.py` — 読むだけで、Python が 3.11 より古ければ ImportError を出す。フックの入口（`prcheck_hook.py` を除く）が一番先に読み、ImportError を受けたら、会話を止めない終了の値で終わる。`tomllib`（3.11 から）を使う部品は後で読むので、ここで確かめないと途中で落ちる。
   - `kit/timex.py` — UNIX 時刻と字の間の書き換え（人に見せるこの機械の時刻 `local`・`when`、記録に書く UTC の `utc`、ISO 8601 の字を読む `epoch`）。
+  - `kit/winproc.py` — Windows の処理の一覧（`table`）・親の並び（`ancestors`）・起きた時刻（`started`）・居るか（`alive`）を、標準ライブラリの ctypes で Win32 の関数から読む（`ps` の代わり）。ほかの OS では空の答えを返す。
 - `jsonio.py` — ノードの入出力の JSON。
 - `config.py` — dispatch の設定（TOML）を読む。
 - `known_keys.py` — 会社の形と dispatch の設定の、読む鍵と外した鍵の一覧。
