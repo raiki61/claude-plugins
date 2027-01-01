@@ -7,6 +7,8 @@
 # pyright の PyPI の物は包みで、Node と npm の本体を実行のときに取りに行くので、版を固定する物が 1 つ増える。
 # 回すのは 2 か所: 軽い検査（scripts/light-check.sh）と CI の段（.github/workflows/test.yml の typecheck）。版は scripts/lint-requirements.txt の mypy の行。
 # mypy の選び方は scripts/pinned.sh の頭。前に見た結果の控え（.mypy_cache/）は使わず、毎回全部見る。
+# どの OS で回しても CI の段（ubuntu）と同じ答えにするため、Linux の型で見て（--platform linux。Windows の型では os.killpg などの POSIX だけの
+# 名前が赤になる）、設定を UTF-8 で読ませる（PYTHONUTF8。日本語の Windows の既定の cp932 では mypy.ini を読めずに落ちる）。
 # 終わりの値: 0 は指摘なし、1 は指摘ありか、回す mypy.ini が 1 つも無い、3 は同じ版の mypy を用意できない。3 を赤にするか見送りにするかは呼ぶ側が決める。
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,6 +19,6 @@ inis=$(git ls-files -- '*/mypy.ini') && [ -n "$inis" ] || { echo "typecheck.sh: 
 rc=0
 while IFS= read -r ini; do
     echo "typecheck.sh: ${ini%/mypy.ini}"
-    "${PINNED[@]}" --config-file "$ini" --cache-dir /dev/null || rc=1
+    PYTHONUTF8=1 "${PINNED[@]}" --platform linux --config-file "$ini" --cache-dir /dev/null || rc=1
 done <<< "$inis"
 exit "$rc"
