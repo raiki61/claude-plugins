@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import pathlib
 import subprocess
 import typing
 import unittest
+from unittest import mock
 
 from deptattrs import Attrs
 from kit import filex
@@ -19,7 +21,7 @@ import wakenames
 import wakequeue
 from nodes import tools, wake
 from . import scratch
-from .typed import refusal, role, scratch_inbox, scratch_place, tool as tool_of
+from .typed import refusal, role, scratch_inbox, tool as tool_of
 
 if typing.TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -49,15 +51,36 @@ class FileX(unittest.TestCase):
         self.assertEqual(got.rows, [{"a": 1}, {"c": 3}])
         self.assertEqual([b["text"] for b in got.bad], ['{"b":'])
 
-    def test_read_stops_at_a_bad_line_when_asked(self) -> None:
+    def test_append_line_leaves_nothing_when_it_cannot_finish(self) -> None:
+        # 空きが足りないと、write は書けた分だけを書いて返り、次の write が断られる（write(2)）。行は全部入るか、全く入らないか
+        real = os.write
+        for before in (b"", b'{"a": 1}\n', b'{"a": 1}\n{"b": '):   # 無い・揃った行・前に落ちた処理の切れた行
+            for room in (0, 5):
+                with self.subTest(before=before, room=room):
+                    pathlib.Path(self.path).write_bytes(before)
+                    left = [room]
+
+                    def write(fd: int, data: bytes) -> int:
+                        if not left[0]:
+                            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                        n = real(fd, data[:left[0]])
+                        left[0] -= n
+                        return n
+                    with mock.patch.object(os, "write", write), self.assertRaises(OSError) as got:
+                        filex.append_line(self.path, json.dumps({"c": 3}))
+                    self.assertEqual((got.exception.errno, got.exception.filename), (errno.ENOSPC, self.path))
+                    self.assertEqual(pathlib.Path(self.path).read_bytes(), before)
+                    filex.append_line(self.path, json.dumps({"d": 4}))   # 空きが戻れば、次の行は読める形で入る
+                    self.assertEqual(filex.read_jsonl(self.path).rows[-1], {"d": 4})
+
+    def test_read_skips_a_bad_line_and_names_it(self) -> None:
         with open(self.path, "w", encoding="utf-8", newline="\n") as f:   # 書く側（filex）と同じ \n の行末で書く（Windows の文字の書きの既定は \r\n に替える）
             f.write('{"a": 1}\n[1]\n{"c": 3}\n{"d"')
         whole = filex.read_jsonl(self.path)
         self.assertEqual(whole.rows, [{"a": 1}, {"c": 3}])
         self.assertEqual(whole.pos, len(b'{"a": 1}\n[1]\n{"c": 3}\n'))   # 書きかけの行の頭まで
-        stopped = filex.read_jsonl(self.path, stop=True)
-        self.assertEqual((stopped.rows, stopped.pos), ([{"a": 1}], len(b'{"a": 1}\n')))
-        self.assertIn("list", stopped.bad[0]["why"])
+        self.assertEqual([b["at"] for b in whole.bad], [len(b'{"a": 1}\n')])
+        self.assertIn("list", whole.bad[0]["why"])
         self.assertEqual(filex.read_jsonl(os.path.join(self.d, "none")).rows, [])
 
     def test_lock_without_waiting_says_it_is_held(self) -> None:
@@ -75,17 +98,14 @@ class WakeReads(unittest.TestCase):
     def setUp(self) -> None:
         self.inbox = scratch_inbox()
         self.log = os.path.join(self.inbox, wakenames.LOG)
-        self.place = scratch_place()
 
-    def test_read_new_does_not_move_past_a_bad_line_and_tells_once(self) -> None:
+    def test_read_new_moves_past_a_bad_line_and_names_it(self) -> None:
         with open(self.log, "w", encoding="utf-8", newline="\n") as f:   # 書く側（filex）と同じ \n の行末で書く（Windows の文字の書きの既定は \r\n に替える）
             f.write('{"to": "co/a"}\nnot json\n{"to": "co/b"}\n')
         rows, pos, bad = wake.read_new(self.log, 0)
-        self.assertEqual((rows, pos), ([{"to": "co/a"}], len(b'{"to": "co/a"}\n')))
-        self.assertEqual(wake.read_new(self.log, pos)[:2], ([], pos))   # 直すまで先へ進まない
-        said = wake._bad_news(self.inbox, self.place, self.log, bad)
-        self.assertIn(f"{pos} バイト目の行が読めない", said)
-        self.assertEqual(wake._bad_news(self.inbox, self.place, self.log, bad), "")   # 同じ行は 1 度だけ
+        self.assertEqual((rows, pos), ([{"to": "co/a"}, {"to": "co/b"}], os.path.getsize(self.log)))
+        self.assertEqual([b["at"] for b in bad], [len(b'{"to": "co/a"}\n')])
+        self.assertEqual(wake.read_new(self.log, pos), ([], pos, []))   # 同じ行は 2 度出ない
 
     def test_a_broken_queue_item_is_skipped_aloud(self) -> None:
         d = os.path.join(self.inbox, "q")

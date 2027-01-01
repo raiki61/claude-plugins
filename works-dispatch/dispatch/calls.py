@@ -157,15 +157,20 @@ def _input(text: str | None) -> object | Refused:
         return Refused(f"入力を JSON として読めない（{e}）")
 
 
+def _unlogged(inbox: InboxDir, row: LogRow) -> list[str]:
+    """呼びの結果の行 row をログに足す。書けなければ（ディスクの空きが無いなど）、それを打った会話に知らせる行の並び。書ければ空。ここで
+    誤りを投げると、走り終えたツールの出力が会話に出ず、合図（fire）の残りのツールも止まる。"""
+    try:
+        deliver.log(inbox, row)
+    except OSError as e:
+        return [f"この呼びの結果の行を受信箱のログに書けなかった（{e}）"]
+    return []
+
+
 def _place_failed(inbox: InboxDir, req: Request, ports: Ports, error: Exception) -> tuple[int, list[str]]:
     """ツールを走らせる場所を作れなかった (終了の値 1, 出す行の並び)。失敗の行をログに残す。"""
-    lines = [f"止めた: ツールを走らせる場所を作れない（{error}）"]
-    try:   # ログにも書けないときは行で知らせ、合図の残りのツールを止めない
-        deliver.log(inbox, {"kind": "call", "status": "failed", **req.fields(),
-                            "why": f"ツールを走らせる場所を作れない（{error}）", "at": ports.now()})
-    except OSError as e2:
-        lines.append(f"失敗の行をログに書けなかった（{e2}）")
-    return 1, lines
+    why = f"ツールを走らせる場所を作れない（{error}）"
+    return 1, [f"止めた: {why}", *_unlogged(inbox, {"kind": "call", "status": "failed", **req.fields(), "why": why, "at": ports.now()})]
 
 
 def _find(company: Company, req: Request) -> Tool | Refused:
@@ -195,8 +200,8 @@ def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin
         # ツールは走っていないので外れ（miss）とは数えず、ほかの部署へも回さない。後から追えるように失敗の行だけログに残す
         return _place_failed(inbox, req, ports, e)
     if code == 0:
-        deliver.log(inbox, {"kind": "call", "status": "done", "role": req.role, "tool": req.tool, "at": ports.now()})
-        return 0, [x for x in [note, out.rstrip("\n")] if x and x.strip()]
+        lost = _unlogged(inbox, {"kind": "call", "status": "done", "role": req.role, "tool": req.tool, "at": ports.now()})
+        return 0, [x for x in [note, out.rstrip("\n"), *lost] if x and x.strip()]
     if isinstance(req.value, dict) and req.value.get(DRY_RUN) is True:
         # 空打ちの外れは回さず、外れとも数えない（ログに残さない。ツールは何も打っていない）
         return 1, [x for x in [note, out.rstrip("\n")] if x and x.strip()] + [
@@ -205,7 +210,9 @@ def invoke(company: Company, req: Request, asks: autoask.AutoAsk, origin: Origin
     again = rerun_of(inbox, cwd, req, asks) if origin.boss is None else None
     ask_id = deliver.new_id(ports.now())
     tied: LogRow = {"rerun_of": again} if again else {"ask": ask_id}
-    deliver.log(inbox, {"kind": "miss", **req.fields(), "code": code, "tail": out_tail, "at": ports.now(), **tied})
+    lost = _unlogged(inbox, {"kind": "miss", **req.fields(), "code": code, "tail": out_tail, "at": ports.now(), **tied})
+    if lost:   # 外れの行が無いと、回したタスクの中の打ち直し（rerun_of）を見分けられず、回すタスクの行も書けない
+        return 1, [f"ツール {req} は片づかなかった（終了の値 {code}）。ログに書けないので、AI に回していない", *lost, "ツールの出力の終わり:", out_tail]
     if again:
         # 片づかずに回ったタスクを受けた部署が、そのタスクの中で同じ入力を打ち直した: 回すと同じタスクがもう 1 つ積まれるので、失敗を打った会話に返す
         return 1, [f"ツール {req} は片づかなかった（終了の値 {code}）。この会話が受けているタスク（タスク番号 {again}）が、"

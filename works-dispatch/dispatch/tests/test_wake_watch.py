@@ -3,6 +3,8 @@ git（tests/fakegit.py）・herdr・claude は偽物で回す。"""
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import io
 import json
 import os
@@ -13,6 +15,8 @@ import typing
 import unittest
 from unittest import mock
 
+from gitcore import GitDir
+from taskcore import logs
 from taskcore.ids import AskId, PaneId, SessionId
 from deptattrs import Attrs
 import config
@@ -39,7 +43,7 @@ from .wake_cases import write_line, dept_line, stuck_of, dead_pid, posix_kill, M
 from .typed import department, dept_pane, given, noted, scratch_inbox, scratch_place
 
 if typing.TYPE_CHECKING:
-    from gitcore import GitDir
+    from _typeshed import StrPath
     from claudex_hook import StartSource
     from taskcore.viewtypes import LogRow
     from stucktypes import DeptLook, DeptSeen
@@ -115,6 +119,48 @@ class Watch(unittest.TestCase):
             write_line(self.log, wake.told_line([{"id": AskId("n2")}], ["co/ほか"], 3))
         rc, err = self.run_watch([lambda: None, lines])
         self.assertEqual((rc, err), (2, "足し n2\n"))
+
+    def write_broken_then_notice(self) -> None:
+        with open(self.log, "a", encoding="utf-8", newline="\n") as f:
+            f.write('{"id": "cut", "kind": "mi\n')
+        write_line(self.log, wake.notice("co/調べ", "deliver", wake.Letter(AskId("d1"), "/d1.md", "結果報告です（タスク番号 d1）"), 1))
+
+    def test_a_broken_line_does_not_hold_back_later_notices_and_a_department_is_not_told_of_it(self) -> None:
+        rc, err = self.run_watch([lambda: None, self.write_broken_then_notice])
+        self.assertEqual((rc, err), (2, "結果報告です（タスク番号 d1）\n"))
+
+    def test_the_head_office_is_told_of_a_broken_line_once_along_with_later_notices(self) -> None:
+        self.place = GitDir(scratch())   # 本社の git の場所は、会社の共通の .git と同じ
+        self.inbox = logs.inbox_of(self.place)
+        os.makedirs(self.inbox)
+        self.log = os.path.join(self.inbox, wakenames.LOG)
+        rc, err = self.run_watch([lambda: None, self.write_broken_then_notice])
+        self.assertEqual(rc, 2)
+        told, broken = err.splitlines()
+        self.assertEqual(told, "結果報告です（タスク番号 d1）")
+        self.assertIn("0 バイト目の行が読めない", broken)
+        self.assertIn('{"id": "cut"', broken)
+        rc, err = self.run_watch([lambda: None, lambda: wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), 7), "t3", 0)],
+                                 token="t2")
+        self.assertEqual((rc, err), (0, ""))   # 次の待ち受けは、同じ行をもう知らせない
+
+    def test_a_notice_waits_while_the_read_position_cannot_be_written_and_is_handed_once_it_can(self) -> None:
+        # ディスクが満杯の間に待ち受けが落ちると、空きが戻っても次のターンまで渡す者が居ない。渡す前に読んだ所を書く順は変えない
+        full, real = [False], filex.replace
+
+        def replace(path: StrPath, text: str) -> None:
+            if full[0]:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            real(path, text)
+
+        def fill() -> None:
+            full[0] = True
+            write_line(self.log, wake.notice("co/調べ", "deliver", wake.Letter(AskId("d1"), "/d1.md", "結果報告です（タスク番号 d1）"), 1))
+        pos = []
+        with swap(filex, "replace", real)(replace), contextlib.redirect_stderr(io.StringIO()):
+            rc, err = self.run_watch([lambda: None, fill, lambda: pos.append(wakestate.read_pos(self.inbox, self.place)),
+                                      lambda: full.__setitem__(0, False)])
+        self.assertEqual((rc, err, pos), (2, "結果報告です（タスク番号 d1）\n", [0]))
 
     def test_waits_until_the_talk_can_take_text_without_losing_what_came_meanwhile(self) -> None:
         # 起き切る前の会話に渡した字は落ちる（my_notes のタスク 4bae53）。受けられるまで check もログも見ず、受けられたら同じ行で起動する

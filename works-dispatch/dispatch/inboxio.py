@@ -40,16 +40,15 @@ def new_id(now: float, rand: str | None = None) -> AskId:
 
 
 def put(inbox: InboxDir, name: str, text: str) -> str:
-    """受信箱に本文を 1 件置き、そのパスを返す。"""
-    os.makedirs(inbox, exist_ok=True)
+    """受信箱に本文を 1 件置き、そのパスを返す。途中で書けなくなっても、切れた本文を残さず、前の本文を壊さない（filex.replace）。"""
     path = os.path.join(inbox, name)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text if text.endswith("\n") else text + "\n")
+    filex.replace(path, text if text.endswith("\n") else text + "\n")
     return path
 
 
 def log(inbox: InboxDir, record: LogRow) -> None:
-    """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。filex.append_line）。待ち受けの動きを残すだけの種類（ledger.WATCH_KINDS）は、
+    """受信箱のログ（log.jsonl）に 1 行足す（ロックを持って足す。書き切れなければ 1 字も残さずに OSError。
+    filex.append_line）。待ち受けの動きを残すだけの種類（ledger.WATCH_KINDS）は、
     ログでなく WATCH_LOG に足す（ログを読む側が、使わない行を毎回読まずに済む）。"""
     watch = record.get("kind") in WATCH_KINDS
     path = os.path.join(inbox, WATCH_LOG if watch else LOG)

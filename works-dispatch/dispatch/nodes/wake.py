@@ -17,7 +17,8 @@ docs/specs/2026-10-17-reception-design.md の 3・4 章）。人の打つ入力�
 - 1 つの場所に待ち受けは 1 つ: 新しい待ち受けが印の token を書き替え、前の待ち受けはそれを見て 0 で終わる。新しい物は GRACE 秒
   待ってからログを読み始める（前の物が読み終えた所から続ける）。読んだ所は wake/<場所の鍵>.pos（ログの何バイト目まで）。初めての
   場所は、待ち受けを張った時のログの終わりから読む。読んだ所のファイルが在ること（has_history）が、その場所に待ち受けが居た跡。
-  ログに読めない行が在れば、読んだ所はその行の頭で止め、会話に 1 度だけ知らせる（知らせた行の頭は wake/<場所の鍵>.bad）。
+  ログの読めない行は飛ばして先を読む（1 行のために、後の知らせを全部の会話で止めない）。会話に知らせるのは本社の待ち受けだけ
+  （_bad_news）。読んだ所を書けない間（ディスクの空きが無いなど）は、落ちずに同じ行から読み直す（_advance）。
 - 順番待ち（wakequeue）: 受信箱の queue/<場所の鍵>/<タスク番号>.json に 1 件 1 ファイル（enqueue）。タスク番号は時刻で始まるので、名前の順が
   積んだ順。先頭に回した件（front。--first）は、回した時刻の新しい順にその前に並ぶ。取るのは待ち受けの入口だけ（take）。
 - タスクの錠: 部署の受けているタスク（属性 company.ask と依頼元）を書き換える道（待ち受けの take・--ask の窓への打ち込み・--take）は、
@@ -37,6 +38,7 @@ import deptattrs
 import wakemark
 import wakenames
 import wakestate
+from taskcore import logs
 
 if typing.TYPE_CHECKING:
     from taskcore.ids import AskId
@@ -138,10 +140,9 @@ def mine(record: LogRow, names: Container[str]) -> bool:
 
 def read_new(log: str, pos: int, end: int | None = None) -> tuple[list[LogRow], int, list[filex.BadLine]]:
     """ログの pos バイト目から先（end を渡せば end バイト目まで）の、書き終わった行（改行まで）の並びと、読み終えた所と、読めない行の
-    並び（filex.read_jsonl の bad）。読めない行が在れば、その前の行までを返し、読み終えた所はその行の頭で止める（先へ進めると、その行の
-    知らせが誰にも気づかれずに消える）。行を直すか消せば、次に読むときにその行から続く。"""
+    並び（filex.read_jsonl の bad）。読めない行は飛ばし、読み終えた所はその先へ進める（知らせるのは _bad_news）。"""
     try:
-        got = filex.read_jsonl(log, pos, end, stop=True)
+        got = filex.read_jsonl(log, pos, end)
     except OSError:
         return [], pos, []
     return typing.cast("list[LogRow]", got.rows), got.pos, got.bad
@@ -193,20 +194,15 @@ def wake_text(records: Iterable[LogRow | wakequeue.Item]) -> str:
 
 
 def _bad_news(inbox: InboxDir, place: GitDir, log: str, bad: Sequence[filex.BadLine]) -> str:
-    """ログの読めない行（read_new の bad）を会話に渡す字。読んだ所はその行の頭で止まり、直すか消すまで先の知らせも渡らないので、
-    黙らずに会話へ 1 度だけ知らせる（知らせた行の頭を bad_path に覚え、同じ行では空を返す）。"""
-    if not bad:
+    """ログの読めない行（read_new の bad）を会話に渡す字。渡すのは本社（代表の clone。窓口の席）の待ち受けだけで、ほかの場所では空。
+    同じログを全部の待ち受けが読むので、どこでも渡すと、全部の部署が同じ知らせを依頼元へ重ねて送る（2027-01-01 に my_notes で 7 つの部署。
+    タスク aad950）。読んだ所はその行の先へ進むので、同じ行は 1 度だけ渡る。窓口の会話が居なければ、次に席に付いた会話の待ち受けが、
+    席の読んだ所から読んで渡す。"""
+    if not bad or not filex.same(place, logs.common_of_inbox(inbox)):
         return ""
-    at = str(bad[0]["at"])
-    try:
-        with open(wakestate.bad_path(inbox, place), encoding="utf-8") as f:
-            if f.read().strip() == at:
-                return ""
-    except OSError:  # noqa: S110
-        pass   # 覚えが無いか読めない: まだ知らせていないとして知らせる（黙る側に倒さない）
-    filex.replace(wakestate.bad_path(inbox, place), at)
     return ("works-dispatch の待ち受け: " + filex.bad_text(log, bad)
-            + "。直すまで、この行より後の知らせはこの会話に渡らない")
+            + "。読めない行は飛ばし、後の知らせは渡している。この知らせは窓口にだけ渡る。読めない行が運んだ知らせや記録は誰にも渡っていないので、"
+              "行の頭のタスク番号から打った会話を探し、要る物なら打ち直してもらう")
 
 
 def _finish(verdict: Verdict, err: WakeOut) -> int:
@@ -335,9 +331,10 @@ class _Watch:
             self.pos = size   # ログを作り直した
         if size > self.pos:
             now_names, cut = _names_at(self.seat.names, self.seat.since or {}, self.pos)
-            records, self.pos, bad = read_new(log, self.pos, cut)
+            records, pos, bad = read_new(log, self.pos, cut)
+            if not self._advance(pos):   # 出す前に進める（同じ行で 2 度起動しない）
+                return None
             hits = untold(records, [r for r in records if mine(r, now_names)])   # --deliver が先に渡した足しは渡さない
-            filex.replace(wakestate.pos_path(self.inbox, self.place), str(self.pos))   # 出す前に進める（同じ行で 2 度起動しない）
             said = [r for r in hits if r.get("kind") != QUEUED]
             broken = _bad_news(self.inbox, self.place, log, bad)
             # 知らせ（said）が在れば先に会話へ渡し、順番待ちはそのターンの終わりに見る（同じ回に見ると、知らせを受ける前に空にしうる）
@@ -352,6 +349,17 @@ class _Watch:
             if text:
                 return _finish(("wake", text), self.err)
         return None
+
+    def _advance(self, pos: int) -> bool:
+        """読んだ所を pos に進めたか。書けなければ（ディスクの空きが無いなど）進めずに偽を返し、次の周に同じ所から読み直す。ここで落ちると、
+        空きが戻っても、次のターンまで知らせを渡す者が居ない。"""
+        try:
+            filex.replace(wakestate.pos_path(self.inbox, self.place), str(pos))
+        except OSError as e:
+            filex.warn(f"注記: 待ち受けがログを読んだ所を書けない（{e.strerror or type(e).__name__}）。書けるまで、知らせを渡さずに待つ")
+            return False
+        self.pos = pos
+        return True
 
     def _note_told(self, said: Iterable[LogRow], now_names: Iterable[str]) -> None:
         """知らせ said を会話に渡した印の行をログに足す。書けなくても渡すことは止めない（印の行が無いだけで、知らせは会話に届く）。"""

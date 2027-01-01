@@ -342,7 +342,7 @@ depends_on = ["kit", "ports", "wakenames", "wakestate"]
 
 [[modules]]
 path = "nodes.wake"
-depends_on = ["deptattrs", "kit", "wakemark", "wakenames", "wakestate"]
+depends_on = ["deptattrs", "kit", "taskcore", "wakemark", "wakenames", "wakestate"]
 
 [[modules]]
 path = "rentx"

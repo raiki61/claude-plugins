@@ -40,7 +40,8 @@ works-dispatch がタスクと結果報告の題・担当者を日本語の語�
 4. **読めない・壊れた入力を、黙って既定値にしない。**
    - 読めなかった・形が違った・途中で切れた入力は、止めるか、何を読めなかったかを出力に出す。後の処理が読めた物だけで正しく進められる（一覧の表示など）なら出力に出して続け、そうでない（ゲート・分岐・台帳の更新など）なら止める。`except: pass`・`except ...: continue`・空の値を返す、で済ませると、「読めなかった」が「何も無かった」と同じに見える（[PEP 20](https://peps.python.org/pep-0020/)「Errors should never pass silently. Unless explicitly silenced.」）。
    - 黙らせると決めた所は、その場に訳をコメントで書く（PEP 20 の「explicitly silenced」）。
-   - 読んだ位置を覚えて続きから読む物（台帳のカーソルなど）は、読めない行の先へ位置を進めない。
+   - 読んだ位置を覚えて続きから読む物（台帳のカーソルなど）は、読めない行を、決めた 1 か所に知らせてから飛ばす。黙って飛ばさず、その行で止まりもしない（止まると、1 行のために後の行が全部届かなくなる）。Kafka Streams の `LogAndContinueExceptionHandler` と同じ形（[Kafka Streams FAQ](https://docs.confluent.io/platform/current/streams/faq.html)「logs an ERROR message whenever it encounters a corrupted record, skips the processing of that record, and continues processing the next record」）。2027-01-01 までの決まりは「先へ進めない」で、同じ日に、切れた 2 行のために my_notes の全部の会話への知らせが止まった（タスク aad950）。
+   - 追記だけのファイルに足す物は、途中で書けなくなったら、書いた分を消してから失敗を返す（切れた行を残さない）。ディスクの空きが足りないと、write は書けた分だけを書いて返る（[write(2)](https://man7.org/linux/man-pages/man2/write.2.html)「because there was insufficient space on the disk device to write all of the requested bytes」）。
    - ゲートとフックは、入力を読めなかったら通さない側に倒す（gates の dest-gate の「検査できないものを黙って通さない」と同じ向き）。
 5. **世間の解が使えるものは自作しない。使えないときは 1 か所にまとめる。**
    - プラグインは入れた後に自分のフォルダしか持たず（`scripts/shared-copies.py` の冒頭の実測）、実行時に pip の物を入れられない。だから世間の解は、まず Python の標準ライブラリ（TOML を読む `tomllib`、`json`、`argparse`、`ast` など。[tomllib](https://docs.python.org/3/library/tomllib.html) は Python 3.11 から）と、外のツールの機械向けの口（決まり 2）から選ぶ。

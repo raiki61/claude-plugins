@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
 import json
+import os
 import pathlib
 import subprocess
 import typing
@@ -14,6 +18,7 @@ from . import fakegit
 import config
 import ghx
 import herdr as real_herdr
+import routing
 import wakenames
 from nodes import provision, role
 from nodes import prs as prs_node
@@ -21,6 +26,7 @@ from nodes import report
 from nodes import turn
 
 from .dispatch_cases import bg_starts, fake_cfg, FakeHerdr, FakePorts, gitx_source, pr, run_main, by_number
+from .portstubs import swap
 from .typed import given, pr_info
 
 if typing.TYPE_CHECKING:
@@ -147,6 +153,20 @@ class Main(unittest.TestCase):
         """元の clone で git checkout -b <branch> origin/<branch> した形。"""
         self.g.local[branch] = self.g.tracking[branch]
         self.g.heads[self.g.source] = branch
+
+    def test_a_full_disk_stops_the_command_with_a_line_and_other_os_errors_are_not_hidden(self) -> None:
+        def fails(code: int) -> Callable[..., object]:
+            def taken(stages: object, a: object, ports: object) -> object:
+                raise OSError(code, os.strerror(code), "/inbox/log.jsonl")
+            return taken
+        err = io.StringIO()
+        with swap(routing, "first_taken", routing.first_taken)(fails(errno.ENOSPC)), contextlib.redirect_stderr(err):
+            rc, _ = run_main(["--config", self.cfg, "--tree"], FakePorts([], git=self.g))
+        self.assertEqual(rc, 1)
+        self.assertIn("/inbox/log.jsonl", err.getvalue())
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+        with swap(routing, "first_taken", routing.first_taken)(fails(errno.EACCES)), self.assertRaises(PermissionError):
+            run_main(["--config", self.cfg, "--tree"], FakePorts([], git=self.g))
 
     def test_usage_is_refreshed_before_and_after_and_the_cost_is_learned(self) -> None:
         # 全部の PR は同時に走るので、始める前の使用率で件数を決め、/catchup が終わった後の使用率との差で 1 件あたりを覚える

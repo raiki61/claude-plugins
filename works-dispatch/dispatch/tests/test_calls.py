@@ -12,6 +12,7 @@ import sys
 import tempfile
 import typing
 import unittest
+from unittest import mock
 
 from taskcore.ids import AskId, PaneId, SessionId
 from taskcore.logs import InboxDir
@@ -186,7 +187,6 @@ class ToolEnv(unittest.TestCase):
 
 class CompanyRoot(unittest.TestCase):
     def test_two_clones_with_the_same_company_name_stop_unless_one_has_departments(self) -> None:
-        from unittest import mock
         clone = company("co", "/x/co-work")
         real = company("co", "/x/co", department(attrs={"role": "作業"}))
         for found, want in (([clone, real], "/x/co"), ([clone, company("co", "/x/co2")], None)):
@@ -223,6 +223,18 @@ class Call(CallStage, FlowWorld):
         self.assertEqual(self.prompts(), [])
         (rec,) = deliver.records(self.inbox)
         self.assertEqual((rec["kind"], rec["status"], rec["tool"]), ("call", "done", "spread-plugins"))
+
+    def test_a_call_whose_row_cannot_be_logged_still_shows_the_tools_output_and_says_so(self) -> None:
+        # ディスクの空きが無くても、走り終えたツールの出力と、ログに書けなかったことが打った会話に出る。片づかなかった物は回さない
+        for code in (0, 4):
+            with self.subTest(code=code):
+                self.use(self.script(f"import sys; print('ツールの出力'); sys.exit({code})"))
+                with mock.patch.object(deliver, "log", side_effect=OSError("disk full")):
+                    rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
+                self.assertEqual(rc, 1 if code else 0, out)
+                self.assertIn("ツールの出力", out)
+                self.assertIn("受信箱のログに書けなかった（disk full）", out)
+                self.assertEqual(wakequeue.queued(self.inbox, self.g.admin_dir(self.place)), [])
 
     def test_an_unsettled_call_is_counted_and_handed_to_the_ai_role(self) -> None:
         self.use(self.script("import sys; print('p2 で失敗'); sys.exit(4)"))
@@ -629,7 +641,6 @@ class ToolPlace(CallStage, RealFlowWorld):
 
     def test_a_run_whose_changes_cannot_be_saved_leaves_its_place_locked(self) -> None:
         # 走り終えた場所の中身を残せなければ消さない。鍵は残るので、この処理が居なくなれば次の sweep と --clean が残して消す
-        from unittest import mock
         self.use(self.script("import pathlib; pathlib.Path('half.txt').write_text('書きかけ', encoding='utf-8')"))
         with mock.patch.object(gitx, "save_changes", side_effect=gitx.GitError("git write-tree: 落ちた")):
             rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
@@ -657,7 +668,6 @@ class ToolPlace(CallStage, RealFlowWorld):
 
     def test_a_place_that_cannot_be_made_stops_the_call_without_a_traceback(self) -> None:
         # git worktree add が落ちても（残ったパス・index.lock）、--land の後の合図ごと traceback で止まらず、一時のフォルダも残さない（タスク cce9a3）
-        from unittest import mock
         self.use("true")
         made: list[str] = []
         real = tempfile.mkdtemp
@@ -679,7 +689,7 @@ class ToolPlace(CallStage, RealFlowWorld):
                 mock.patch.object(deliver, "log", side_effect=OSError("disk full")):
             rc, out = self.main(self.src, "--call", "配布", "spread-plugins")
         self.assertEqual(rc, 1, out)   # ログにも書けないときは、行で知らせて止まる（traceback を出さない）
-        self.assertIn("失敗の行をログに書けなかった（disk full）", out)
+        self.assertIn("結果の行を受信箱のログに書けなかった（disk full）", out)
 
     def test_sweep_with_a_gone_owner_keeps_a_lone_commit_and_saves_a_dirty_place(self) -> None:
         # 居るかの見方を渡して、消し方そのものを OS に依らずに見る（Windows の既定の見方は「居る」で消さない）
@@ -700,7 +710,6 @@ class ToolPlace(CallStage, RealFlowWorld):
 
     def test_a_place_whose_changes_cannot_be_saved_is_left_with_the_reason(self) -> None:
         # 中身を残せなければ消さない（失った物を取り戻せないので、消さない側に倒す）
-        from unittest import mock
         dirty = self.leave()
         pathlib.Path(dirty, "half.txt").write_text("書きかけ", encoding="utf-8")
         with mock.patch.object(gitx, "save_changes", side_effect=gitx.GitError("git write-tree: 落ちた")):

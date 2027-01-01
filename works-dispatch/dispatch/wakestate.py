@@ -270,11 +270,6 @@ def pos_path(inbox: InboxDir, place: GitDir) -> str:
     return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".pos")
 
 
-def bad_path(inbox: InboxDir, place: GitDir) -> str:
-    """待ち受けが会話に知らせた、ログの読めない行の頭（バイト）を覚えるファイル（同じ行を 2 度知らせない）。"""
-    return os.path.join(wakenames.wake_dir(inbox), wakenames.key(place) + ".bad")
-
-
 def vacant_path(inbox: InboxDir, place: GitDir) -> str:
     """席の空いた本社で、席に付いていない会話の待ち受け（wake_vacant.watch_vacant）の控え。{token, session, owner, pid, since, pos, told}。
     名前が印（MARK_NAME）に当たらないので、送る側が待ち受けを探すとき（listening）に、渡す待ち受けと数えない（この待ち受けは渡さない）。"""

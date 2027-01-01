@@ -96,6 +96,7 @@ PR を開く回（--pr と引数なしの一覧）の流れは catchups.py が�
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import pathlib
 import sys
@@ -185,7 +186,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None, ports: Ports | None = None) -> int | None:
     """引数を読み、入口を 1 つ選んで回す。段は上から順に、一緒に使えない引数を止める（終了の値 2）か、受け持つ入口を回して
     その終了の値を返す（STAGES）。最後の段（repocmds.commands）は必ず受け持つ。外のコマンド（claude・git など）が無くて段が進めなければ、
-    どれが無いかと直し方を 1 行で出して 1 を返す。"""
+    どれが無いかと直し方を 1 行で出して 1 を返す。ディスクの空きが無くて書けなかったときも、何を書けなかったかを 1 行で出して 1 を返す。"""
     argv, command = _split_queue_run(sys.argv[1:] if argv is None else list(argv))
     ap = _parser()
     a = ap.parse_args(argv)
@@ -198,6 +199,12 @@ def main(argv: Sequence[str] | None = None, ports: Ports | None = None) -> int |
         rc = routing.first_taken(STAGES, a, ports)
     except CommandMissing as e:
         print(f"止めた: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        if e.errno not in (errno.ENOSPC, errno.EDQUOT):
+            raise
+        print(f"止めた: ディスクの空きが無くて書けなかった（{e}）。コマンドは途中で止まっていて、書けなかった行や本文は受信箱に入っていない。"
+              "空きを作り、--todo で何が入ったかを確かめてから打ち直す", file=sys.stderr)
         return 1
     assert rc is None or isinstance(rc, int)   # 最後の段が必ず受け持つので、routing.NEXT は残らない
     return rc

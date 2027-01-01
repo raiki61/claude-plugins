@@ -10,8 +10,9 @@
 - lock: 開いたファイルに掛けるロック（POSIX は flock、Windows は msvcrt.locking）。持つ処理が落ちれば OS が外す。
 - try_lock・unlock: 呼ぶ側が開いて持っているファイルに、待たずに掛ける・外す（札や列のように、掛けたファイルを自分で消す物）。
 - rotate: 大きくなり過ぎた JSON Lines のファイルを <名前>.1 に退ける（1 世代だけ残す）。
-- append_line: ロックを取って 1 行足す。前に書いた処理が改行の前で落ちていれば、改行を補ってから足す（切れた行に次の行を
-  つなげない。切れた行は、読む側が読めない行として出す）。
+- append_line: ロックを取って 1 行足す。途中で書けなくなれば（ディスクの空きが無いなど）、書いた分を消して誤りを投げる（行は全部
+  入るか、全く入らないか）。前に書いた処理が改行の前で落ちていれば、改行を補ってから足す（切れた行に次の行をつなげない。切れた行は、
+  読む側が読めない行として出す）。
 - read_jsonl: 書き終わった行（改行まで）だけを読み、読めない行を数えて返す（黙って飛ばさない）。
 - read_dict: 控えの JSON（1 つの物）を読む。無い・読めない・物でなければ None（前は wakestate と limits_store に同じ物を写していた。タスク 8a91a7）。
 - read_rows: read_jsonl の行だけが要る読み手の口（読めない行は標準エラーに知らせて飛ばす）。
@@ -133,7 +134,9 @@ def lock(path: str, wait: bool = True, pause: Callable[[float], object] = time.s
 
 def append_line(path: str, line: str) -> None:
     """path に 1 行足す（line の末尾の改行は 1 つにそろえる）。path + LOCK_SUFFIX のロックを持って書く（長い行を書く間に、ほかの
-    処理の行が割り込まない）。"""
+    処理の行が割り込まない）。書き切れなければ、足す前の長さに戻してから誤りを投げる。空きが足りないと write は書けた分だけを書いて
+    返り、次の write が断られるので、戻さないと切れた行が残る（2027-01-01 に my_notes のログに 2 行残った。タスク aad950）。誤りには
+    path を入れる（write の誤りはファイルの名前を持たない）。"""
     data = (line.rstrip("\n") + "\n").encode("utf-8")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with lock(path + LOCK_SUFFIX):
@@ -145,8 +148,15 @@ def append_line(path: str, line: str) -> None:
                     f.seek(size - 1)
                     if f.read(1) != b"\n":
                         data = b"\n" + data   # 前に書いた処理が行の途中で落ちた
-            while data:
-                data = data[os.write(fd, data):]
+            try:
+                while data:
+                    data = data[os.write(fd, data):]
+            except BaseException as e:
+                with contextlib.suppress(OSError):   # 戻せなければ切れた行が残り、次に足す処理が改行を補う
+                    os.ftruncate(fd, size)
+                if isinstance(e, OSError) and not e.filename:
+                    e.filename = path
+                raise
         finally:
             os.close(fd)
 
@@ -216,11 +226,10 @@ def _row(line: bytes) -> dict[str, typing.Any] | str:
     return got if isinstance(got, dict) else f"JSON の物でない（{type(got).__name__}）"
 
 
-def read_jsonl(path: StrPath, start: int = 0, end: int | None = None, stop: bool = False, want: Callable[[bytes], object] | None = None) -> _Read:
+def read_jsonl(path: StrPath, start: int = 0, end: int | None = None, want: Callable[[bytes], object] | None = None) -> _Read:
     """path の start バイト目から end バイト目（None なら終わり）までの、書き終わった行（改行まで）を JSON として読む。
     終わりの改行の無い行は、書いている途中なので読まず、pos もその頭で止める。JSON の物（dict）でない行は bad に入れる。
-    stop が真なら最初の読めない行で止める（rows はその前まで、pos はその行の頭。読んだ所を覚えて続きから読む物が、読めない行の先へ
-    進まないため）。偽なら読めない行を飛ばして終わりまで読む（pos は書き終わった行の終わり）。ファイルが無ければ空。
+    読めない行は飛ばして終わりまで読む（pos は書き終わった行の終わり）。ファイルが無ければ空。
     want（行のバイト列 → 真偽）を渡せば、偽の行は JSON に直さずに飛ばす（読めない行かも見ない）。"""
     try:
         with open(path, "rb") as f:
@@ -239,8 +248,6 @@ def read_jsonl(path: StrPath, start: int = 0, end: int | None = None, stop: bool
             got = _row(line)
             if isinstance(got, str):
                 bad.append({"at": at, "why": got, "text": line[:120].decode("utf-8", "replace")})
-                if stop:
-                    return _Read(rows, at, bad)
             else:
                 rows.append(got)
         at += len(chunk)
@@ -263,7 +270,7 @@ def bad_text(path: StrPath, bad: Sequence[BadLine], what: str = "ログ") -> str
     first = bad[0]
     more = f"ほか {len(bad) - 1} 行。" if len(bad) > 1 else ""
     return (f"{what} {path} の {first['at']} バイト目の行が読めない（{first['why']}。行の頭: {first['text']}）。{more}"
-            "その行を直すか消す")
+            "直すなら、行の長さを変えずに書き換える（長さが変わると、待ち受けの読んだ所がずれる）")
 
 
 def read_rows(path: StrPath, *, end: int | None = None, want: Callable[[bytes], object] | None = None) -> list[dict[str, typing.Any]]:
