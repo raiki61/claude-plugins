@@ -101,8 +101,11 @@ def _record_waiting(attrs: deptattrs.Attrs, row: LogRow, ports: Ports, cwd: str)
     try:
         with here.lock():
             here.record(row, [attrs.boss_inbox])
-    except (gitx.GitError, OSError) as e:
+    except taskmarks.MarksBehind as e:
         print(f"タスク番号 {attrs.ask} を回答待ちとログに書いたが、部署の印を書けなかった（{e}）。{taskmarks.LATER}")
+        return False
+    except (gitx.GitError, OSError) as e:
+        print(f"止めた: タスク番号 {attrs.ask} を回答待ちとログに書けなかった（{e}）。訳を片付けてから打ち直す")
         return False
     return True
 

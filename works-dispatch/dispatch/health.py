@@ -10,7 +10,7 @@ docs/standards/breakage-detection.md）。
   以内の物だけ。KEEP_DAYS 日より古い出力は、読むときに消す（足し続ける置き場の片付け。標準の決まり 5）。
 - 順番待ち（stale_queue）: QUEUE_STALE_MIN 分より前に積まれたまま誰も受けていないタスクの在る順番待ち（宛先ごとに 1 行）。
 - 足し続ける物（growth）: ログ log.jsonl と due.log の大きさが LEDGER_LIMIT を超えたら出す（ログはタスクの木の元なので消さない）。
-  log.jsonl の読めない行（filex.read_jsonl の bad。読む側は飛ばして標準エラーにだけ出す）も数えて出す。
+  log.jsonl の読めない行（filex.read_jsonl の bad。読む側は飛ばし、標準エラーに出す。会話に知らせるのは本社の待ち受けだけ）も数えて出す。
   空になった順番待ちの置き場（queue/<場所の鍵>）は、EMPTY_DAYS 日より古い物を読むときに消す。
 - 一時の置き場の控え（kept_tmp）: --clean・--retire が会話の一時の置き場を消す前に写した控え（cleankeep.py の keep_tmp）。
   cleankeep.KEPT_DAYS 日より古い物が在れば、読むときに片付け（cleankeep.sweep_kept）、それでも残った物だけを出す。

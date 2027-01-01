@@ -24,6 +24,7 @@ Stop フックの入口は orders.py（このファイルは前は orders.py に
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import pathlib
 import subprocess
@@ -86,16 +87,18 @@ def send(a: argparse.Namespace, ports: Ports, cwd: str, task: StartDept, goal: G
             print(f"- 回した元: タスク番号 {held} を閉じ、回した先をログに書く（依頼元 {mine.boss or '-'} には知らせない。"
                   f"回した先の結果報告はこの会話に届くので、--deliver <要約> --for {held} で依頼元へ返す）")
         elif asked.id:
-            print("\n".join(forwarded(mine, asked, ports, at)))
+            code, lines = forwarded(mine, asked, ports, at)
+            print("\n".join(lines))
+            return dataclasses.replace(asked, code=code)
     return asked
 
 
-def forwarded(attrs: deptattrs.Attrs, asked: asknew.Asked, ports: Ports, cwd: str) -> list[str]:
+def forwarded(attrs: deptattrs.Attrs, asked: asknew.Asked, ports: Ports, cwd: str) -> tuple[int, list[str]]:
     """--forward で回した後: 受けたタスク（attrs の company.ask）から回した先のタスク（asked の id と to）への結び付きを、自分と依頼元の
     受信箱のログに kind forwarded で残し、受けたタスクを結果報告済みにする。依頼元には知らせない（回しただけの知らせで依頼元の会話を
     起動しない。依頼元は、結果か問いの結果報告で起きたときにログで追う）。回した先の結果報告は回した側に届き（回した側が見直してから
     返せるように、宛先は回した側）、結果と問いは回した側が --deliver --for <受けたタスク> で返す（依頼元はこの行から引く）。返す務めは行の
-    印 relay（relays.RELAY）に書き、返すまで Stop フックが差し戻し、--done が断る（relays.relays_owed）。出す行を返す。"""
+    印 relay（relays.RELAY）に書き、返すまで Stop フックが差し戻し、--done が断る（relays.relays_owed）。(終了の値, 出す行の並び)。値は、行をログに書けなければ 1。"""
     held = attrs.ask
     common = ports.git.common_dir(cwd)
     assert common and asked.id   # 役の在る部署の場所なので git の場所で、回した先のタスクは届いている（どちらも send が確かめた）
@@ -106,9 +109,13 @@ def forwarded(attrs: deptattrs.Attrs, asked: asknew.Asked, ports: Ports, cwd: st
     try:
         with here.lock():
             here.record(record, [attrs.boss_inbox])
+    except taskmarks.MarksBehind as e:
+        return 0, [f"回した元の番号 {held} は、回した先 {asked.id} をログに書いて閉じたが、部署の結果報告済みの印を書けなかった（{e}）。{taskmarks.LATER}"]
     except (gitx.GitError, OSError) as e:
-        return [f"回した元の番号 {held} は、回した先 {asked.id} をログに書いて閉じたが、部署の結果報告済みの印を書けなかった（{e}）。{taskmarks.LATER}"]
-    return [f"回した元の番号 {held} を閉じ、回した先 {asked.id} をログに書いた。依頼元 {attrs.boss or '-'} には知らせていない。"
+        return 1, [f"タスク {asked.id} は宛先に届いたが、回した元の番号 {held} を閉じる行をログに書けなかった（{e}）。--forward を打ち直さない"
+                   f"（同じタスクが 2 つになりうる）。回した先の結果報告を受けてから、--todo で {held} が開いていれば --deliver <要約>、"
+                   f"閉じていれば --deliver <要約> --for {held} で依頼元へ返す"]
+    return 0, [f"回した元の番号 {held} を閉じ、回した先 {asked.id} をログに書いた。依頼元 {attrs.boss or '-'} には知らせていない。"
             f"回した先の結果報告はこの会話に届くので、見直してから --deliver <要約> --for {held} で依頼元へ返す"
             "（返すまで、ターンの終わりに Stop フックが差し戻し、--done は断る）"]
 

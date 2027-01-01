@@ -37,6 +37,10 @@ if typing.TYPE_CHECKING:
 LATER = "印は、会話の始まりとターンの終わりに待ち受けがログから書き直す（手で書かない）"   # 行は書けたのに写しを書けなかったときに添える文
 
 
+class MarksBehind(gitx.GitError):
+    """出来事の行はログに書けたが、写しの属性を書けなかった（Receiver.record）。行も書けなかった失敗と、打った会話に出す文を分けるための型。"""
+
+
 def take_out(item: wakequeue.Found, row: LogRow, inboxes: Iterable[InboxDir | None], then: Callable[[wakequeue.Found], object] = lambda now: None) -> wakequeue.Found | None:
     """順番待ちの件 item を、出来事 row（渡した・取った・中止した）で順番待ちから出す: 件を手元に取り、row を inboxes のログに書き、写し（受けた部署の属性など）を
     then で作り、件を消す。行を書いてから落ちた件と、then が書けなかった件は順番待ちに戻り、次に順番待ちを見る者が同じ事をやり直すか捨てる
@@ -76,10 +80,14 @@ class Receiver:
         return deptattrs.Attrs.of(self.git.worktree_attrs(self.cwd))
 
     def record(self, row: LogRow, also: Iterable[InboxDir | None] = ()) -> None:
-        """受けているタスクの出来事 row（回した・回答待ちにした）を、会社のログと、在る受信箱 also のログに書いてから、属性を合わせる。"""
+        """受けているタスクの出来事 row（回した・回答待ちにした）を、会社のログと、在る受信箱 also のログに書いてから、属性を合わせる。
+        行を書けなければ OSError、行は書けて属性を書けなければ MarksBehind。"""
         deliver.log(self.inbox, row)
         deliver.log_each([x for x in also if x != self.inbox], row)
-        self.rebuild()
+        try:
+            self.rebuild()
+        except (gitx.GitError, OSError) as e:
+            raise MarksBehind(str(e)) from e
 
     def rebuild(self, also: Iterable[InboxDir | None] = ()) -> Marks:
         """受けているタスクの属性を、ログから作り直す。書いた属性（合っていれば空）。何度回しても同じ。書けなければ GitError か OSError。"""

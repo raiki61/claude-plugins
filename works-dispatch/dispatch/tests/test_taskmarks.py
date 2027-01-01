@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import pathlib
 import typing
@@ -26,8 +27,10 @@ from .worlds import FlowWorld
 from deptattrs import Attrs
 
 if typing.TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from rounds import Round
+    from taskcore.logs import InboxDir
+    from taskcore.viewtypes import LogRow
 
 
 class CutShort(FlowWorld):
@@ -92,6 +95,27 @@ class CutShort(FlowWorld):
         provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "ask": "x-1", "boss": "社長室"}, self.g)
         self.cut(self.src, "--ask", "調べ", "--text", "回すタスク", "--forward")
         self.assertEqual(self.mended(self.src).delivered, "x-1")
+
+    def test_a_row_that_cannot_be_logged_is_not_told_as_written(self) -> None:
+        # ディスクの空きが無いなどで出来事の行を書けなければ、0 でない終了の値で、書けなかったと出す。属性も変えない
+        provision.mark(self.src, self.src, {"role": "段取り", "name": "段取り", "session": "s-desk", "ask": "x-1", "boss": "社長室"}, self.g)
+        real = deliver.log
+
+        def full_at(kind: str) -> Callable[[InboxDir, LogRow], None]:
+            def log(inbox: InboxDir, record: LogRow) -> None:
+                if record.get("kind") == kind:
+                    raise OSError(errno.ENOSPC, "空きが無い")
+                real(inbox, record)
+            return log
+        for kind, cwd, typed in (("waiting", self.place, ["--wait", "持ち主の答え"]), ("waiting", self.place, ["--wait", "持ち主の答え", "--park"]),
+                                 ("forwarded", self.src, ["--ask", "調べ", "--text", "回すタスク", "--forward"])):
+            with self.subTest(typed), mock.patch.object(deliver, "log", full_at(kind)):
+                before = self.attrs(cwd)
+                code, out = self.main(cwd, *typed)
+                self.assertEqual(code, 1, out)
+                self.assertIn("ログに書けなかった", out)
+                self.assertIn("空きが無い", out)
+                self.assertEqual((self.attrs(cwd).ask, self.attrs(cwd).waiting, self.attrs(cwd).delivered), (before.ask, before.waiting, before.delivered))
 
     def test_an_ask_the_ledger_does_not_know_is_left_alone(self) -> None:
         # 依頼元の受信箱が読めない部署など。比べる行が無いのに印を外すと、受けているタスクを手放す
