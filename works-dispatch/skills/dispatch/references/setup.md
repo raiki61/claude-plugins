@@ -14,7 +14,7 @@
 - 使う各アカウントの `settings.json` に `"feedbackDrafts": "off"` がある（Claude がフィードバックの下書きをためた会話は、`/exit` の前に送るか捨てるかの確認で止まり、dispatch が閉じられない）。tiers の段 2 の点検が見て、無ければ `--check` が止まる。書くのは tiers の `tiers-settings setup --config-dir <フォルダ>`。訳は docs/prerequisites.md の 12。
 - 同じ `settings.json` の `permissions.deny` に `"AskUserQuestion"` がある（Claude が選択肢の画面で問うと、窓を開いてキーを押すまで会話が進まず、窓口の会話からは答えられない）。点検と書き方は上と同じ（`tiers-settings setup` が両方を書く）。dispatch は PR の会話を、同じ deny を書いたファイルを `--settings` で渡して起動するので、満たしていない環境でもその会話は止まらない。訳は docs/prerequisites.md の 13。
 - 使う各アカウントに、attention プラグインがアカウント全体（user）に入っている。
-- 部署の回は、herdr の設定（`~/.config/herdr/config.toml`）の作業場の行（`[ui.sidebar.spaces]` の `rows`）のどこかに `{ token = "$kind" }` がある。部署の作業場の行に、always · new／always · carry／until-idle · new／until-idle · carry／per-ask の印を出すため（`$kind` は dispatch が部署の作業場に付ける herdr の印の名前）。無ければ `--check` が足す行を出し、部署を立てる回は止める（PR を開く回は注記だけ）。足したら `herdr server reload-config` を打つ。
+- 部署の回は、herdr の設定（`~/.config/herdr/config.toml`。Windows は `%APPDATA%\herdr\config.toml`）の作業場の行（`[ui.sidebar.spaces]` の `rows`）のどこかに `{ token = "$kind" }` がある。部署の作業場の行に、always · new／always · carry／until-idle · new／until-idle · carry／per-ask の印を出すため（`$kind` は dispatch が部署の作業場に付ける herdr の印の名前）。無ければ `--check` が足す行を出し、部署を立てる回は止める（PR を開く回は注記だけ）。足したら `herdr server reload-config` を打つ。
 - gh でそのリポジトリを読める（PR を開く回だけ。部署の回は GitHub を読まない）。普段の gh のアカウントで読めなければ、設定の `gh_user` に読めるアカウントを書く。
 - リポジトリごとに代表の clone（ブランチごとの worktree を作る元にする、ふつうの clone。設定の `source` に書く）がある。どれか 1 つのアカウントで一度そこで Claude Code を起動し、フォルダを信頼しておく（dispatch がほかのアカウントにも信頼の印を広げる）。どのアカウントも信頼していないと、ブランチごとの作業場での起動が「Workspace not trusted」と断られる。画面で Claude Code を起動できない会話（人の居ない会話）からは、どれか 1 つのアカウントの `.claude.json`（`CLAUDE_CONFIG_DIR` を入れるアカウントは `<そのフォルダ>/.claude.json`）の `projects["<代表の clone の絶対パス>"].hasTrustDialogAccepted` を `true` にする（パスはシンボリックリンクを解いた形。macOS の `/tmp/…` なら `/private/tmp/…`。そのアカウントの会話が動いている間に書くと、その会話が古い中身で書き戻して消えることがあるので、消えたら書き直す。Claude Code の文書が手で信頼する形として書く物で、CLI に信頼を付ける口は無い。https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust ）。信頼すると、その clone の `.claude` の設定とフックが確かめ無しに効くので、中身を信頼できる clone だけにする。代表の clone は既定のブランチ（main など）に置いておく。linked worktree（`git worktree add` で作った側）は代表の clone にできない（`--check` が止める）。代表の clone が開いているブランチの PR は、作業場を作れない（`branch_busy`）。
 
@@ -57,7 +57,7 @@
 dispatch はこれが無くても動く。ブランチごとの作業場が増えたときに、どのアカウントに余裕があり、どの会話が何をしているかを見やすくする。
 
 1. **herdr の連携を、アカウントごとに入れる。** `--check` が、入っていないアカウントについて、入れるコマンド（`CLAUDE_CONFIG_DIR=<フォルダ> herdr integration install claude`）を出す。herdr を立ち上げ直したときに、会話を戻すのに使われる。
-2. **タブバーに、アカウントごとの使用率を出す。** 次のコマンドが出す行を、herdr の設定（`~/.config/herdr/config.toml`）の `[ui]` に貼る。アカウントごとに表示が 1 つ（例: `p1 5h 38% 1h4m  7d 32% 2d4h`。`5h` は 5 時間の枠、`7d` は週の枠で、使用率と切り替わりまでの時間）と、5 分ごとに控えを取り直す行が 1 つ並ぶ。取り直しは、使っていないアカウントの控えが古くなったときだけ、出力 0 トークンの問い合わせを 1 回投げる。
+2. **タブバーに、アカウントごとの使用率を出す。** 次のコマンドが出す行を、herdr の設定（`~/.config/herdr/config.toml`。Windows は `%APPDATA%\herdr\config.toml`）の `[ui]` に貼る。アカウントごとに表示が 1 つ（例: `p1 5h 38% 1h4m  7d 32% 2d4h`。`5h` は 5 時間の枠、`7d` は週の枠で、使用率と切り替わりまでの時間）と、5 分ごとに控えを取り直す行が 1 つ並ぶ。取り直しは、使っていないアカウントの控えが古くなったときだけ、出力 0 トークンの問い合わせを 1 回投げる。
 
    ```
    bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-python.sh" "${CLAUDE_PLUGIN_ROOT}/dispatch/limits.py" herdr-config

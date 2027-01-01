@@ -49,9 +49,16 @@ def gone_plugin_paths(texts: Sequence[str], installed: Iterable[str] | None = No
     return found
 
 
-def herdr_config_path(env: Mapping[str, str]) -> pathlib.Path:
-    home = env.get("HOME") or os.path.expanduser("~")
-    return pathlib.Path(env.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")) / "herdr" / "config.toml"
+def herdr_config_path(env: Mapping[str, str], windows: bool = os.name == "nt") -> pathlib.Path:
+    """herdr の設定ファイルの場所。herdr 0.9.5 と同じ順で決める（https://github.com/herdrdev/herdr/blob/v0.9.5/src/config/io.rs の config_dir と
+    platform_config_dir）: HERDR_CONFIG_PATH（ファイルのパス）、XDG_CONFIG_HOME の下、Windows なら APPDATA の下、USERPROFILE の AppData/Roaming の
+    下、どれも無ければ HOME の .config の下。XDG_CONFIG_HOME は Windows でも APPDATA より先に効く。"""
+    if env.get("HERDR_CONFIG_PATH"):
+        return pathlib.Path(env["HERDR_CONFIG_PATH"])
+    base = env.get("XDG_CONFIG_HOME")
+    if windows and not base:
+        base = env.get("APPDATA") or (os.path.join(env["USERPROFILE"], "AppData", "Roaming") if env.get("USERPROFILE") else None)
+    return pathlib.Path(base or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".config")) / "herdr" / "config.toml"
 
 
 def tab_bar_notes(herdr_toml: StrPath, accounts: Sequence[AccountLike]) -> list[str]:

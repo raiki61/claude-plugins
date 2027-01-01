@@ -253,6 +253,19 @@ class Preflight(unittest.TestCase):
         self.assertTrue(termsettings.spaces_show_kind(herdr_cfg))
         self.assertFalse(termsettings.spaces_show_kind(home / "missing.toml"))
 
+    def test_the_herdr_config_is_looked_for_where_herdr_reads_it(self) -> None:
+        # herdr 0.9.5 の src/config/io.rs と同じ順。先に効く物から 1 つずつ外して見る
+        env = {"HERDR_CONFIG_PATH": "/o/my.toml", "XDG_CONFIG_HOME": "/x", "APPDATA": "/u/roam", "USERPROFILE": "/u", "HOME": "/h"}
+        tail = ("herdr", "config.toml")
+        wants = {"HERDR_CONFIG_PATH": pathlib.Path("/o/my.toml"), "XDG_CONFIG_HOME": pathlib.Path("/x", *tail),
+                 "APPDATA": pathlib.Path("/u/roam", *tail), "USERPROFILE": pathlib.Path("/u/AppData/Roaming", *tail),
+                 "HOME": pathlib.Path("/h/.config", *tail)}
+        for name, want in wants.items():
+            self.assertEqual(termsettings.herdr_config_path(env, windows=True), want)
+            posix = want if name in ("HERDR_CONFIG_PATH", "XDG_CONFIG_HOME") else wants["HOME"]   # ほかの OS は Windows の変数を見ない
+            self.assertEqual(termsettings.herdr_config_path(env, windows=False), posix)
+            del env[name]
+
     def test_account_without_usage_window_gets_no_missing_limits_note(self) -> None:
         # 同じ設定・同じ口で、使用率の枠を持つ回と持たない回を比べる。枠を持たない回は、持つ回の注記から a1 の使用率の注記
         # （控えが無い・古い）だけが抜けた物になる。注記の言い回しに依らず、無い側の照合が常に緑にならない
