@@ -26,7 +26,6 @@ if typing.TYPE_CHECKING:
     from contextlib import AbstractContextManager
     from waketypes import WakeMark
 
-FRESH = 15.0        # 送る側が待ち受けを居ると見る、印の更新からの秒
 SLACK = 2.0         # 処理の起きた時刻（ps の etime は秒の刻み）と印を書いた時刻の比べの遊び
 MARK_NAME = re.compile(r"[0-9a-f]{16}\.json")   # 印のファイルの名前（key の 16 字と .json）
 
@@ -120,14 +119,9 @@ def _runs(pid: object, since: object, starts: Mapping[int, float] | None) -> boo
     return not (born is not None and isinstance(since, (int, float)) and since > 0 and born > since + SLACK)
 
 
-def alive(mark: WakeMark, now: float | None = None, posix: bool = os.name != "nt", starts: Mapping[int, float] | None = None) -> bool:
-    """印の会話が生きているか。POSIX は印を書いた待ち受けの親（会話の処理）が在るか、Windows は印の更新が FRESH 秒以内か。
-    Windows で親を見ないのは、フックの親が会話の処理でなく、フックと一緒に終わる Git Bash のシェルだから（2027-01-01 に Claude Code 2.1.358 で
-    見た並びは、python → bash → bash → claude.exe）。starts は _runs に渡す。"""
-    if posix:
-        return _runs(mark.get("owner"), mark.get("since"), starts)
-    now = time.time() if now is None else now
-    return now - float(mark.get("_mtime") or 0) <= FRESH
+def alive(mark: WakeMark, starts: Mapping[int, float] | None = None) -> bool:
+    """印の会話が生きているか。印を書いた待ち受けを起動した会話の処理（owner。claudex_proc.hook_parent）が在るかで見る。starts は _runs に渡す。"""
+    return _runs(mark.get("owner"), mark.get("since"), starts)
 
 
 def watching(inbox: InboxDir, place: GitDir) -> bool:
@@ -148,10 +142,9 @@ def release(inbox: InboxDir, place: GitDir, token: str) -> None:
                 pass   # 残った印は、会話が終われば送る側が待ち受けを探すとき（listening）の _drop_dead が消し、会話が生きていれば次の待ち受けが書き直す（claim）
 
 
-def _mark_at(path: str) -> tuple[WakeMark, float] | None:
-    """待ち受けの印のファイル path の (中身, 更新の時刻)。消えた・読めない・印の形でなければ None。"""
+def _mark_at(path: str) -> WakeMark | None:
+    """待ち受けの印のファイル path の中身。消えた・読めない・印の形でなければ None。"""
     try:
-        mtime = os.stat(path).st_mtime
         with open(path, encoding="utf-8") as f:
             got = json.load(f)
     except FileNotFoundError:
@@ -159,7 +152,7 @@ def _mark_at(path: str) -> tuple[WakeMark, float] | None:
     except (OSError, ValueError) as e:
         filex.warn(f"注記: 待ち受けの印 {path} が読めない（{e}）。居ない待ち受けとした。直すか、要らなければ消す")
         return None
-    return (typing.cast("WakeMark", got), mtime) if isinstance(got, dict) else None
+    return typing.cast("WakeMark", got) if isinstance(got, dict) else None
 
 
 def _mark_paths(inbox: InboxDir) -> list[str] | None:
@@ -172,24 +165,20 @@ def _mark_paths(inbox: InboxDir) -> list[str] | None:
     return [os.path.join(wakenames.wake_dir(inbox), n) for n in names if MARK_NAME.fullmatch(n)]
 
 
-def _living(inbox: InboxDir, now: float | None, posix: bool, starts: Mapping[int, float] | None = None) -> Iterator[WakeMark]:
-    """受信箱の、生きた会話の印の並び（ファイルの名前の順）。POSIX では、会話の死んだ印を見つけたら消す（読んだ所の .pos は残す。
-    待ち受けが居た跡として順番待ちが使う）。消す直前に読み直し、token が替わっていれば（新しい待ち受けが書いた）消さない。
-    Windows は更新の時刻で見るので、ターンの間の会話の印も古く見える。消さない。"""
-    now = time.time() if now is None else now
+def _living(inbox: InboxDir) -> Iterator[WakeMark]:
+    """受信箱の、生きた会話の印の並び（ファイルの名前の順）。会話の死んだ印を見つけたら消す（読んだ所の .pos は残す。
+    待ち受けが居た跡として順番待ちが使う）。消す直前に読み直し、token が替わっていれば（新しい待ち受けが書いた）消さない。"""
     paths = _mark_paths(inbox)
-    if paths is None:
+    if not paths:
         return
-    if posix and starts is None:
-        starts = chat_proc.start_times()
+    starts = chat_proc.start_times()
     for path in paths:
-        mark = _mark_at(path)
-        if mark is None:
+        got = _mark_at(path)
+        if got is None:
             continue
-        got, mtime = mark
-        if alive({**got, "_mtime": mtime}, now, posix, starts):
+        if alive(got, starts):
             yield got
-        elif posix:
+        else:
             _drop_dead(path, got.get("token"))
 
 
@@ -205,12 +194,11 @@ def _drop_dead(path: str, token: str | None) -> None:
         pass   # 先に消えたか消せない。死んだ会話の印は alive が死んだとし続けるので、次の掃除でまた消す
 
 
-def listening(inbox: InboxDir, to: str | None, now: float | None = None, posix: bool = os.name != "nt") -> WakeMark | None:
-    """宛先 to を受ける、生きた会話の印が在れば、その印。無ければ None。now は印の更新の時刻と比べる今（既定は時計）。"""
-    return next((got for got in _living(inbox, now, posix) if to in (got.get("names") or [])), None)
+def listening(inbox: InboxDir, to: str | None) -> WakeMark | None:
+    """宛先 to を受ける、生きた会話の印が在れば、その印。無ければ None。"""
+    return next((got for got in _living(inbox) if to in (got.get("names") or [])), None)
 
 
-def listening_session(inbox: InboxDir, session: SessionId | None, now: float | None = None, posix: bool = os.name != "nt") -> WakeMark | None:
+def listening_session(inbox: InboxDir, session: SessionId | None) -> WakeMark | None:
     """会話の id が session の、宛先を持つ生きた会話の印が在れば、その印。無ければ None（名前で引けない依頼元を会話の id で引く）。"""
-    return next((got for got in _living(inbox, now, posix) if session and got.get("session") == session and got.get("names")),
-                None)
+    return next((got for got in _living(inbox) if session and got.get("session") == session and got.get("names")), None)

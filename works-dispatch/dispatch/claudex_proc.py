@@ -308,16 +308,20 @@ def _host_at_first() -> tuple[int | None, float | None]:
 
 
 def hook_parent() -> int:
-    """このフックの親の処理の番号。会話の処理（Claude Code）が終われば、初めに返した番号と違う値になる（待ち受けが、渡す先の会話が居なくなったと
-    見分ける）。POSIX は、親が終われば OS が親を替えるので os.getppid() のまま。Windows の os.getppid() は親が終わっても替わらず、フックと
-    会話の処理の間に挟まる Git Bash のシェルは会話の処理が終わっても残るので、会話の処理がもう居なければ 0 を返す。会話の処理を初めから
-    見つけられなければ、os.getppid() のまま。"""
-    parent = os.getppid()
+    """このフックを起動した会話の処理の番号（待ち受けの印の owner）。会話の処理（Claude Code）が終われば、初めに返した番号と違う値になる
+    （待ち受けが、渡す先の会話が居なくなったと見分ける）。POSIX は os.getppid()（親が終われば OS が親を替える）。Windows の os.getppid() は、
+    フックと会話の処理の間に挟まる、フックと一緒に終わる Git Bash のシェルの番号で、親が終わっても替わらない。そこで親をたどって見つけた会話の
+    処理の番号を返し、その処理がもう居なければ 0 を返す。会話の処理を初めから見つけられないときは、Claude Code が渡した番号（PID_ENV）の処理が
+    もう居なければ 0、ほかはこの処理自身の番号（待ち受けが動いている間は、会話が生きていると見る）。"""
     if os.name != "nt":
-        return parent
+        return os.getppid()
+    from claudex_hook import PID_ENV
     from kit import procx, winproc
     talk, born = _host_at_first()
-    return parent if talk is None or (procx.alive(talk) and winproc.started(talk) == born) else 0
+    if talk is None:
+        told = os.environ.get(PID_ENV, "")
+        return 0 if told.isdigit() and not procx.alive(int(told)) else os.getpid()
+    return talk if procx.alive(talk) and winproc.started(talk) == born else 0
 
 
 def in_process(pid: int | str | None, chain: Callable[[], Iterable[int]] = ancestors, parent: Callable[[], int] = os.getppid) -> bool:

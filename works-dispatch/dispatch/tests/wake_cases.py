@@ -228,9 +228,6 @@ class FlowBase(FlowWorld):
     def listen(self, name: str, place: GitDir, owner: int | None = None) -> str:
         to = wakenames.address(convos.inbox_company(self.inbox, os.path.dirname(self.cfg), self.g), name)
         wakemark.claim(wakemark.Seat(self.inbox, place, [to], SessionId("s"), owner or os.getpid()), "t", time.time())
-        if owner:   # 居ない会話の印は古くもする（Windows は処理の番号でなく印の更新の新しさで居るかを見る）
-            old = time.time() - wakemark.FRESH - 60
-            os.utime(wakemark.mark_path(self.inbox, place), (old, old))
         return to
 
     def dept_place(self) -> GitDir:

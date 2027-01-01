@@ -16,7 +16,7 @@ from taskcore.ids import PaneId, SessionId
 from deptattrs import Attrs
 from . import DISPATCH
 from . import fakegit
-from .wake_cases import Window
+from .wake_cases import Window, dead_pid
 import claudex_hook
 import claudex_proc
 import refresh_hook
@@ -149,15 +149,22 @@ class Elapsed(unittest.TestCase):
                 self.assertEqual(claudex_proc._winproc_chain(None), want)
 
     def test_the_hook_parent_tells_that_the_talk_ended_on_windows(self) -> None:
-        # Windows では、会話の処理が終わっても、フックの親の Git Bash のシェルは残る。ほかの OS では親が替わるので、親の番号のまま返す
+        # Windows では、フックの親は会話の処理でなく Git Bash のシェルなので、会話の処理の番号を返す。ほかの OS では親の番号のまま返す
         talk = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
         try:
             with mock.patch.object(claudex_proc, "_host_at_first", lambda at=(talk.pid, winproc.started(talk.pid)): at):
-                self.assertEqual(claudex_proc.hook_parent(), os.getppid())
+                self.assertEqual(claudex_proc.hook_parent(), talk.pid if os.name == "nt" else os.getppid())
                 talk.communicate(b"\n")
                 self.assertEqual(claudex_proc.hook_parent(), 0 if os.name == "nt" else os.getppid())
         finally:
             talk.kill()
+
+    @unittest.skipUnless(os.name == "nt", "会話の処理を見つけられないのは Windows だけ")
+    def test_the_hook_parent_without_a_talk_above_is_itself_unless_the_named_one_ended(self) -> None:
+        with mock.patch.object(claudex_proc, "_host_at_first", lambda: (None, None)):
+            for told, want in (("", os.getpid()), (str(os.getpid()), os.getpid()), (str(dead_pid()), 0)):
+                with mock.patch.dict(os.environ, {claudex_hook.PID_ENV: told}):
+                    self.assertEqual(claudex_proc.hook_parent(), want)
 
 
 class Elsewhere(Window):

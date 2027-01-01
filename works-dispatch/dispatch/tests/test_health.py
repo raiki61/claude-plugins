@@ -262,9 +262,9 @@ class Reused(unittest.TestCase):
 
     def test_a_process_born_after_the_mark_is_not_the_conversation(self) -> None:
         mark: WakeMark = {"owner": os.getpid(), "since": NOW}
-        self.assertTrue(wakemark.alive(mark, posix=True, starts={os.getpid(): NOW - 100}))
-        self.assertFalse(wakemark.alive(mark, posix=True, starts={os.getpid(): NOW + wakemark.SLACK + 1}))
-        self.assertTrue(wakemark.alive({"owner": os.getpid(), "since": 0}, posix=True, starts={os.getpid(): NOW}))   # 前の版の印
+        self.assertTrue(wakemark.alive(mark, starts={os.getpid(): NOW - 100}))
+        self.assertFalse(wakemark.alive(mark, starts={os.getpid(): NOW + wakemark.SLACK + 1}))
+        self.assertTrue(wakemark.alive({"owner": os.getpid(), "since": 0}, starts={os.getpid(): NOW}))   # 前の版の印
 
     def test_start_times_read_ps_elapsed(self) -> None:
         out = "  1 10-02:03:04\n 42 05:06\n bad\n"

@@ -53,7 +53,7 @@ def vacant_plan(payload: Payload, env: Mapping[str, str] = os.environ, attrs_of:
     if not os.path.isdir(inbox) or running(attrs.pid):
         return None
     held = wakemark.read_mark(inbox, place)
-    if held and wakemark.alive(held):
+    if held and wakemark.alive(held, chat_proc.start_times()):
         return None
     root = gitx.root_of(common)
     info = tree.read_info(root, config.folder_of(attrs.config, env), gitx)

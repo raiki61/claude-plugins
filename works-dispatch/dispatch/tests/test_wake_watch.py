@@ -207,16 +207,12 @@ class Watch(unittest.TestCase):
     def test_listening_needs_the_name_and_a_living_conversation(self) -> None:
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), os.getpid()), "t", 0)
         self.assertTrue(wakestate.has_history(self.inbox, self.place))   # 張ったら跡が残る
-        self.assertEqual(given(wakemark.listening(self.inbox, "co/前の名前", posix=True))["token"], "t")
-        self.assertIsNone(wakemark.listening(self.inbox, "co/ほか", posix=True))
+        self.assertEqual(given(wakemark.listening(self.inbox, "co/前の名前"))["token"], "t")
+        self.assertIsNone(wakemark.listening(self.inbox, "co/ほか"))
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), dead_pid()), "t", 0)
-        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", posix=True))   # 会話の処理が居ない
+        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ"))   # 会話の処理が居ない
         self.assertIsNone(wakemark.read_mark(self.inbox, self.place))   # 死んだ印は見つけたときに消す
-        # Windows は印の更新で見る（消さない）
-        wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), dead_pid()), "t", 0)
-        now = time.time()
-        self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ", now, posix=False))
-        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", now + wakemark.FRESH + 1, posix=False))
+        wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), os.getpid()), "t", 0)
         wakemark.release(self.inbox, self.place, "other")   # ほかの待ち受けの token では消えない
         self.assertIsNotNone(wakemark.read_mark(self.inbox, self.place))
         wakemark.release(self.inbox, self.place, "t")
@@ -227,12 +223,10 @@ class Watch(unittest.TestCase):
         wakestate.warm_note(self.inbox, self.place, SessionId("s1"), ["t1"], wakestate.WarmNote(3, stopped=True))
         wakestate.compact_note(self.inbox, self.place, SessionId("s1"), wakestate.CompactNote(deferred=2))
         notes = [wakestate.warm_path(self.inbox, self.place), wakestate.compact_path(self.inbox, self.place)]
-        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", posix=True))
-        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ", time.time(), posix=False), "Windows でも控えを待ち受けと読まない")
+        self.assertIsNone(wakemark.listening(self.inbox, "co/調べ"))
         self.assertTrue(all(os.path.exists(p) for p in notes))
         self.assertEqual(wakestate.warm_state(self.inbox, self.place, SessionId("s1"), ["t1"]).sent, 3)
 
-    @unittest.skipIf(os.name == "nt", "死んだ印を消すのは POSIX だけ")
     def test_a_dead_mark_is_not_removed_while_a_new_one_is_being_written(self) -> None:
         import threading
         wakemark.claim(wakemark.Seat(self.inbox, self.place, self.names, SessionId("s1"), dead_pid()), "old", 0)
@@ -282,13 +276,13 @@ class Watch(unittest.TestCase):
         wakequeue.enqueue(self.inbox, self.place, {"id": AskId("a1"), "line": "a1"})
         self.assertTrue(self.stalled(self.DONE))
         self.assertTrue(self.stalled({}))   # タスクを受けたことの無い部署
-        self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ", posix=True))   # 送る側は居ると見る
+        self.assertIsNotNone(wakemark.listening(self.inbox, "co/調べ"))   # 送る側は居ると見る
         self.assertFalse(self.stalled({"ask": "a0"}))   # ターンの終わりに張られる
         # 受けたままのタスクを持つ会話がもう居なければ、張る者が居ない（2026-10-31 の example-app の本社）
         self.assertTrue(self.stalled({"ask": "a0"}, gone=True))
         self.watched_by(os.getpid())
         self.assertFalse(self.stalled(self.DONE))   # 待ち受けが動いている
-        old = time.time() - wakemark.FRESH - 60   # 印の更新が古くても、待ち受けの処理が居れば動いている（機械が眠っていた・重い）
+        old = time.time() - 600   # 印の更新が古くても、待ち受けの処理が居れば動いている（機械が眠っていた・重い）
         os.utime(wakemark.mark_path(self.inbox, self.place), (old, old))
         self.assertFalse(self.stalled(self.DONE))
         os.unlink(wakemark.mark_path(self.inbox, self.place))

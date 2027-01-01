@@ -45,17 +45,16 @@ class WakePlan(WakeTalk):
 
 
 class WakeMark(typing.TypedDict, total=False):
-    """待ち受けの印（wake/<場所の鍵>.json）。_mtime は印の更新の時刻で、読む側が足す（ファイルには無い）。"""
+    """待ち受けの印（wake/<場所の鍵>.json）。"""
 
     names: list[str]
     session: SessionId | None
-    owner: int | None      # 印を書いた待ち受けの親（会話の処理）の番号
+    owner: int | None      # 印を書いた待ち受けを起動した会話の処理の番号
     pid: int
     token: str
     place: GitDir
     since: float | None
     parks: bool
-    _mtime: float | None
 
 
 class WaitNote(typing.TypedDict, total=False):
