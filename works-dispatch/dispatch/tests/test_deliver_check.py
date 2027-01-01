@@ -306,6 +306,11 @@ class FlowCheck(FlowWorld):
                 for said in (str(brief), "title が無い", "全文をファイルに書き直して"):
                     self.assertIn(said, last)
                 self.assertEqual(deliver.records(self.inbox), before)   # タスクはログに載らない（部署も立たない）
+        brief.write_text('+++\ntype = "task"\n+++\n## 目的\nノートを書く\n', encoding="utf-8")   # 頭は欠けていないので、題だけを求める
+        rc, out = self.main(self.src, "--ask", "調べ", "--brief", str(brief), "--dry-run")
+        self.assertEqual(rc, 2, out)
+        self.assertIn("頭書きに title を書く", out)
+        self.assertNotIn("書き直して", out)
         brief.write_text('+++\ntitle = "ノートを書く"\n+++\n- 既存のノート: reference/a.md\n', encoding="utf-8")
         rc, out = self.main(self.src, "--ask", "調べ", "--brief", str(brief), "--dry-run")
         self.assertEqual(rc, 0, out)

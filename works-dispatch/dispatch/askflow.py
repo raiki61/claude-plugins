@@ -134,9 +134,11 @@ def text_of(a: argparse.Namespace, flag: str, what: str) -> str | None:
         return None
 
 
-def untitled(body: str, brief: str | None) -> str:
-    """題の無い本文の断りの字。brief は本文を渡したファイル（--text なら None）。ファイルなら、書いたはずの行が欠けていることが在るので、
-    届く中身の行数と始まりを見せ、全文を書き直すか題を足すかを言う。"""
+def untitled(body: str, brief: str | None, fronted: bool) -> str:
+    """題の無い本文の断りの字。brief は本文を渡したファイル（--text なら None）、fronted は頭書きが在るか。頭書きの無いファイルは、
+    書いたはずの行が欠けていることが在るので、届く中身の行数と始まりを見せ、全文を書き直すか題を足すかを言う。"""
+    if fronted:
+        return "題が無い。頭書きに title を書く"
     if not brief:
         return "題が無い。本文が 2 行以上なら、頭書きに title を書く"
     lines = [x.strip() for x in body.splitlines() if x.strip()]
@@ -186,7 +188,7 @@ class _Asking(asknew.NewDept):
         # ことが在り、その 1 行が題になって検査を通ると、目的の無いタスクで部署が立つ（タスク 9f475d）
         title = deliver_front.ask_title_of(body, one_line=again or not a.brief) or getattr(a, "title", None)
         if not title and not again:
-            bad.append(untitled(body, a.brief))
+            bad.append(untitled(body, a.brief, bool(data)))
         if bad:
             print(refusal(["止めた: タスクの本文の頭書き（機械が読むフィールド）が足りないか形が違う"], bad))
             return 2
